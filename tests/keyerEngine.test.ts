@@ -4,8 +4,10 @@ import { KeyerEngine, type KeyerConfig } from '../app/utils/keyerEngine'
 /**
  * Deterministic tests for the keyer state machines, run under fake timers.
  * At the default 12 WPM test speed one unit (dit) is exactly 100 ms:
- * dit = 100, dah = 300, inter-element gap = 100, letter commit = 450,
- * word gap = 1200, fresh manual dah threshold = 200.
+ * dit = 100, dah = 300, inter-element gap = 100, fresh manual dah
+ * threshold = 200. Manual keying (straight key, bug dahs) commits a letter
+ * after 450 ms of silence and a word gap after 1200; machine-timed elements
+ * (iambic, bug dits) do it 4 and 8 dits after the tone ends — 400 and 800.
  */
 
 function makeHarness(cfg: Partial<KeyerConfig> = {}) {
@@ -135,7 +137,7 @@ describe('iambic A', () => {
     engine.contactDown('tip')
     tick(560) // three full dit cycles (100 on + 100 off each)
     engine.contactUp('tip')
-    tick(1000)
+    tick(600)
     expect(state.decoded).toBe('S')
   })
 
@@ -147,7 +149,7 @@ describe('iambic A', () => {
     tick(440) // dit 0-100, gap to 200, dah 200-500: release mid-dah
     engine.contactUp('tip')
     engine.contactUp('ring')
-    tick(1000) // past the 450 ms letter commit, short of the 1200 ms word gap
+    tick(600) // past the letter commit (4 dits after the tone), short of the word gap (8)
     expect(state.decoded).toBe('A') // .- with NO trailing memory element
   })
 })
@@ -161,7 +163,7 @@ describe('iambic B', () => {
     tick(440) // release mid-dah, squeeze latched
     engine.contactUp('tip')
     engine.contactUp('ring')
-    tick(1000) // past the 450 ms letter commit, short of the 1200 ms word gap
+    tick(800) // memory dit ends at 700: letter commits at 1100, word gap at 1500
     expect(state.decoded).toBe('R') // .-. — the Curtis-B memory dit
   })
 
@@ -170,8 +172,164 @@ describe('iambic B', () => {
     engine.contactDown('tip')
     tick(150) // release during the inter-element gap
     engine.contactUp('tip')
-    tick(1000) // past the 450 ms letter commit, short of the 1200 ms word gap
+    tick(600) // past the letter commit (4 dits after the tone), short of the word gap (8)
     expect(state.decoded).toBe('E')
+  })
+})
+
+describe('dit/dah memory (both iambic modes)', () => {
+  for (const keyType of ['iambic-a', 'iambic-b'] as const) {
+    it(`${keyType}: a dit tapped and released during a dah is still sent`, () => {
+      const { engine, state } = makeHarness({ keyType })
+      engine.contactDown('ring') // dah 0-300
+      tick(50)
+      engine.contactUp('ring')
+      tick(100)
+      engine.contactDown('tip') // tap at 150-200, long gone by the decision at 400
+      tick(50)
+      engine.contactUp('tip')
+      tick(900) // dit 400-500, letter at 900
+      expect(state.decoded).toBe('N')
+    })
+
+    it(`${keyType}: a dit tapped during the space after a dah is still sent`, () => {
+      const { engine, state } = makeHarness({ keyType })
+      engine.contactDown('ring')
+      tick(50)
+      engine.contactUp('ring')
+      tick(280)
+      engine.contactDown('tip') // 330-360, inside the 300-400 space
+      tick(30)
+      engine.contactUp('tip')
+      tick(700)
+      expect(state.decoded).toBe('N')
+    })
+
+    it(`${keyType}: a second tap of the same paddle during its own element queues one more`, () => {
+      const { engine, state } = makeHarness({ keyType })
+      engine.contactDown('tip') // dit 0-100
+      tick(30)
+      engine.contactUp('tip')
+      tick(30)
+      engine.contactDown('tip') // second tap at 60-90
+      tick(30)
+      engine.contactUp('tip')
+      tick(800) // second dit 200-300, letter at 700
+      expect(state.decoded).toBe('I')
+    })
+
+    it(`${keyType}: a tap sends one element, not a stream`, () => {
+      const { engine, state } = makeHarness({ keyType })
+      engine.contactDown('ring')
+      tick(50)
+      engine.contactUp('ring')
+      tick(100)
+      engine.contactDown('tip')
+      tick(50)
+      engine.contactUp('tip')
+      tick(900)
+      expect(state.toneCount).toBe(2)
+    })
+
+    it(`${keyType}: contact bounce as an element starts does not double it`, () => {
+      const { engine, state } = makeHarness({ keyType })
+      engine.contactDown('tip')
+      tick(2)
+      engine.contactUp('tip')
+      tick(2)
+      engine.contactDown('tip') // re-closes 4 ms in: bounce
+      tick(40)
+      engine.contactUp('tip')
+      tick(700)
+      expect(state.decoded).toBe('E')
+    })
+  }
+
+  it('a held squeeze released mid-element: B finishes the alternation, A stops', () => {
+    // Dah first, squeeze held from 10 ms: dah 0-300, dit 400-500, dah 600-900.
+    // Released at 700, mid-way through the second dah, with no new press
+    // during it — only the squeeze held as that dah began can arm the B dit.
+    const run = (keyType: 'iambic-a' | 'iambic-b') => {
+      const { engine, state } = makeHarness({ keyType })
+      engine.contactDown('ring')
+      tick(10)
+      engine.contactDown('tip')
+      tick(690)
+      engine.contactUp('tip')
+      engine.contactUp('ring')
+      tick(900)
+      return state.decoded
+    }
+    expect(run('iambic-b')).toBe('C') // -.-.
+    expect(run('iambic-a')).toBe('K') // -.-
+  })
+})
+
+describe('machine-timed spacing follows the keyer speed', () => {
+  it('commits the letter and the word gap in dits, with no millisecond floor', () => {
+    // 24 WPM: dit 50 ms. Tone ends at 50; letter at 4 dits (250), word at 8 (450).
+    const { engine, state } = makeHarness({ keyType: 'iambic-a', sendWpm: 24 })
+    engine.contactDown('tip')
+    tick(20)
+    engine.contactUp('tip')
+    tick(220) // t = 240
+    expect(state.decoded).toBe('')
+    tick(20) // t = 260
+    expect(state.decoded).toBe('E')
+    tick(180) // t = 440
+    expect(state.decoded).toBe('E')
+    tick(20) // t = 460
+    expect(state.decoded).toBe('E ')
+  })
+
+  it('the same keying is the same letters at any speed', () => {
+    // Two dits a letter gap apart (next press 5 dits after the tone ends)
+    for (const sendWpm of [12, 20, 30, 40]) {
+      const u = 1200 / sendWpm
+      const { engine, state } = makeHarness({ keyType: 'iambic-b', sendWpm })
+      engine.contactDown('tip')
+      tick(u / 2)
+      engine.contactUp('tip')
+      tick(u / 2 + 5 * u)
+      engine.contactDown('tip')
+      tick(u / 2)
+      engine.contactUp('tip')
+      tick(u / 2 + 5 * u)
+      expect(state.decoded, `${sendWpm} WPM`).toBe('EE')
+    }
+  })
+
+  it('does not let late timers push the following elements back', () => {
+    // A host whose timers all fire 7 ms late, as a busy main thread does
+    let now = 0
+    let seq = 0
+    const timers: { id: number, at: number, fn: () => void }[] = []
+    const toneStarts: number[] = []
+    const engine = new KeyerEngine({
+      now: () => now,
+      setTimer: (fn, ms) => { timers.push({ id: ++seq, at: now + ms + 7, fn }); return seq },
+      clearTimer: (h) => {
+        const i = timers.findIndex(t => t.id === h)
+        if (i !== -1) timers.splice(i, 1)
+      },
+      config: () => ({ keyType: 'iambic-a', paddleReverse: false, sendWpm: 12 }),
+      onToneStart: () => { toneStarts.push(now) },
+      onToneEnd: () => {},
+      onSymbols: () => {},
+      onLetter: () => {},
+      onWordGap: () => {},
+      onHoldPreview: () => {},
+      onAdaptiveDit: () => {}
+    })
+    engine.contactDown('tip')
+    while (toneStarts.length < 6) {
+      timers.sort((a, b) => a.at - b.at)
+      const next = timers.shift()!
+      now = next.at
+      next.fn()
+    }
+    // Dits belong at 0, 200, 400 … — each at most one timer late, never 14 ms per dit
+    toneStarts.forEach((t, i) => expect(t - i * 200).toBeLessThanOrEqual(7))
   })
 })
 
@@ -181,7 +339,7 @@ describe('paddle reverse', () => {
     engine.contactDown('tip')
     tick(150)
     engine.contactUp('tip')
-    tick(1000) // past the 450 ms letter commit, short of the 1200 ms word gap
+    tick(600) // past the letter commit (4 dits after the tone), short of the word gap (8)
     expect(state.decoded).toBe('T')
   })
 })
@@ -192,7 +350,7 @@ describe('bug', () => {
     engine.contactDown('tip')
     tick(560)
     engine.contactUp('tip')
-    tick(1000)
+    tick(600)
     expect(state.decoded).toBe('S')
   })
 
@@ -228,14 +386,14 @@ describe('feel knobs — the rig menu', () => {
     heavy.engine.contactDown('ring')
     tick(450)
     heavy.engine.contactUp('ring')
-    tick(1000)
+    tick(700)
     expect(heavy.state.decoded).toBe('T')
 
     const standard = makeHarness({ keyType: 'iambic-a' })
     standard.engine.contactDown('ring')
     tick(450)
     standard.engine.contactUp('ring')
-    tick(1000)
+    tick(700)
     expect(standard.state.decoded).toBe('M')
   })
 
@@ -359,7 +517,7 @@ describe('housekeeping', () => {
     engine.contactDown('tip')
     tick(160)
     engine.contactUp('tip')
-    tick(1000) // past the 450 ms letter commit, short of the 1200 ms word gap
+    tick(600) // past the letter commit (4 dits after the tone), short of the word gap (8)
     expect(state.decoded).toBe('EE')
   })
 })

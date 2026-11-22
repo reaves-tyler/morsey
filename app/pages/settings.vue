@@ -226,19 +226,21 @@ function applyImport() {
               <label class="text-sm font-medium">Letter gap</label>
               <span class="font-mono text-sm text-emerald-400">{{ s.letterGapUnits.toFixed(1) }} dits</span>
             </div>
-            <USlider v-model="s.letterGapUnits" :min="3" :max="8" :step="0.5" />
+            <USlider v-model="s.letterGapUnits" :min="2" :max="8" :step="0.5" />
           </div>
           <div>
             <div class="mb-2 flex items-center justify-between">
               <label class="text-sm font-medium">Word gap</label>
               <span class="font-mono text-sm text-emerald-400">{{ s.wordGapUnits.toFixed(0) }} dits</span>
             </div>
-            <USlider v-model="s.wordGapUnits" :min="6" :max="16" :step="1" />
+            <USlider v-model="s.wordGapUnits" :min="4" :max="16" :step="1" />
           </div>
         </div>
         <p class="-mt-3 text-xs text-zinc-500">
           Decoder patience: how much silence commits a letter (nominal 3 dits) or inserts a space (nominal 7).
-          Tighten as your spacing improves — a real skimmer expects true 3/7 spacing.
+          Tighten as your spacing improves — a real skimmer expects true 3/7 spacing. With a paddle
+          the count is exact dits at your keyer speed; a hardware memory keyer typically splits letters
+          at 2 dits and words at 5.
         </p>
       </div>
     </UCard>

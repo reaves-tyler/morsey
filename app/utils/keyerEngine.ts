@@ -104,6 +104,10 @@ export interface KeyerEngineHost {
 export const MIN_DIT_MS = 40
 export const MAX_DIT_MS = 300
 
+/** A paddle re-closing this soon after its own element began is contact
+ *  bounce, not a request for a second element. */
+const REPRESS_GUARD_MS = 10
+
 const opposite = (el: Element): Element => (el === '.' ? '-' : '.')
 
 export class KeyerEngine {
@@ -128,6 +132,17 @@ export class KeyerEngine {
   private lastEl: Element = '-'
   private memoryEl: Element | null = null
   private elementTimer: unknown = null
+  /** dit/dah memory: a paddle pressed while the keyer is busy is remembered
+   *  until that element is sent, even if it was released again first */
+  private ditLatch = false
+  private dahLatch = false
+  /** nominal (not timer-observed) start of the element in progress */
+  private elementStart = 0
+  /** absolute end of the tone or space in progress — each state is timed
+   *  from the previous deadline, so a late timer never pushes the next one */
+  private deadline = 0
+  /** when the last machine-timed tone ended; letter/word silence counts from here */
+  private toneEndAt = 0
 
   // bug auto-dit stream
   private bugHeld = false
@@ -202,6 +217,29 @@ export class KeyerEngine {
     )
   }
 
+  /**
+   * Gap timers after a machine-timed element (iambic, bug dits). The dit is
+   * exactly the keyer speed, so the decoder's patience is too: the letter
+   * commits `letterGapUnits` dits after the tone ended and the space follows
+   * at `wordGapUnits`, with no millisecond floor — at any speed the operator
+   * may start the next letter the same number of dits after the last one.
+   * (Manual keying keeps `scheduleGapTimers`: its dit is only an estimate.)
+   */
+  private scheduleMachineGapTimers() {
+    this.clearGapTimers()
+    const u = this.ditMs()
+    const now = this.host.now()
+    const at = (units: number) => Math.max(0, this.toneEndAt + units * u - now)
+    this.letterTimer = this.host.setTimer(
+      () => this.finalizeLetter(),
+      at(this.feel('letterGapUnits') as number)
+    )
+    this.wordTimer = this.host.setTimer(
+      () => this.host.onWordGap(),
+      at(this.feel('wordGapUnits') as number)
+    )
+  }
+
   private finalizeLetter() {
     if (!this.symbols) return
     // Unknown patterns print as '*' (same convention as the stream decoder).
@@ -241,12 +279,26 @@ export class KeyerEngine {
       return
     }
     // iambic
-    if (role === 'dit') this.ditHeld = true
+    const el: Element = role === 'dit' ? '.' : '-'
+    const wasHeld = el === '.' ? this.ditHeld : this.dahHeld
+    if (el === '.') this.ditHeld = true
     else this.dahHeld = true
     if (this.phase === 'idle') {
-      const el = this.chooseElement()
-      if (el) this.startElement(el)
-    } else if (cfg.keyType === 'iambic-b' && this.ditHeld && this.dahHeld) {
+      const first = this.chooseElement()
+      if (first) this.startElement(first, this.host.now())
+      return
+    }
+    // Dit/dah memory (both iambic modes): a fresh press while the keyer is
+    // busy is owed one element, even if the paddle is released before the
+    // current element and its space finish. A re-press of the paddle whose
+    // element only just began is contact bounce, not a second element.
+    const bounce = this.phase === 'tone' && this.currentEl === el
+      && this.host.now() - this.elementStart < REPRESS_GUARD_MS
+    if (!wasHeld && !bounce) {
+      if (el === '.') this.ditLatch = true
+      else this.dahLatch = true
+    }
+    if (cfg.keyType === 'iambic-b' && this.ditHeld && this.dahHeld) {
       // Curtis-B: a squeeze during an element arms one extra opposite element
       this.memoryEl = opposite(this.currentEl)
     }
@@ -313,10 +365,16 @@ export class KeyerEngine {
 
   // ---- Electronic keyer (iambic A/B) ----------------------------------------
 
+  /** Decided only at the end of the inter-element space (or from idle). A
+   *  paddle counts if it is held now or was latched while the keyer was busy;
+   *  with both wanted the opposite of the last element goes first, and the
+   *  other stays owed for the turn after. */
   private chooseElement(): Element | null {
-    if (this.ditHeld && this.dahHeld) return opposite(this.lastEl)
-    if (this.ditHeld) return '.'
-    if (this.dahHeld) return '-'
+    const dit = this.ditHeld || this.ditLatch
+    const dah = this.dahHeld || this.dahLatch
+    if (dit && dah) return opposite(this.lastEl)
+    if (dit) return '.'
+    if (dah) return '-'
     if (this.host.config().keyType === 'iambic-b' && this.memoryEl) {
       const el = this.memoryEl
       this.memoryEl = null
@@ -325,7 +383,18 @@ export class KeyerEngine {
     return null
   }
 
-  private startElement(el: Element) {
+  /** Where the next state starts: the previous deadline, so timer lateness
+   *  does not accumulate — unless the timer was more than a dit late (a
+   *  stalled tab), where catching up would squash the element. */
+  private anchor(): number {
+    const now = this.host.now()
+    return now - this.deadline > this.ditMs() ? now : this.deadline
+  }
+
+  private startElement(el: Element, at: number) {
+    // This element pays off its own memory
+    if (el === '.') this.ditLatch = false
+    else this.dahLatch = false
     // Curtis-B latch: a squeeze held as this element begins arms one opposite
     // element, so releasing both mid-element still completes the alternation.
     // (contactDown re-arms it if the squeeze starts mid-element instead.)
@@ -337,24 +406,28 @@ export class KeyerEngine {
     this.phase = 'tone'
     this.clearGapTimers()
     this.host.onToneStart()
-    this.elementTimer = this.host.setTimer(() => this.endElement(), el === '.' ? this.ditMs() : this.dahMs())
+    this.elementStart = at
+    this.deadline = at + (el === '.' ? this.ditMs() : this.dahMs())
+    this.elementTimer = this.host.setTimer(() => this.endElement(), Math.max(0, this.deadline - this.host.now()))
   }
 
   private endElement() {
     this.host.onToneEnd()
     this.pushSymbol(this.currentEl)
     this.phase = 'gap'
-    this.elementTimer = this.host.setTimer(() => this.endGap(), this.ditMs())
+    this.toneEndAt = this.anchor()
+    this.deadline = this.toneEndAt + this.ditMs()
+    this.elementTimer = this.host.setTimer(() => this.endGap(), Math.max(0, this.deadline - this.host.now()))
   }
 
   private endGap() {
     this.elementTimer = null
     const next = this.chooseElement()
     if (next) {
-      this.startElement(next)
+      this.startElement(next, this.anchor())
     } else {
       this.phase = 'idle'
-      this.scheduleGapTimers()
+      this.scheduleMachineGapTimers()
     }
   }
 
@@ -368,13 +441,14 @@ export class KeyerEngine {
       this.host.onToneEnd()
       this.pushSymbol('.')
       this.phase = 'gap'
+      this.toneEndAt = this.host.now()
       this.elementTimer = this.host.setTimer(() => {
         this.elementTimer = null
         if (this.bugHeld) {
           this.startBugDit()
         } else {
           this.phase = 'idle'
-          this.scheduleGapTimers()
+          this.scheduleMachineGapTimers()
         }
       }, this.ditMs())
     }, this.ditMs())
@@ -404,6 +478,8 @@ export class KeyerEngine {
     this.dahHeld = false
     this.bugHeld = false
     this.memoryEl = null
+    this.ditLatch = false
+    this.dahLatch = false
     this.phase = 'idle'
     this.symbols = ''
     this.host.onSymbols('')
