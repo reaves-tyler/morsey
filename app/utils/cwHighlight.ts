@@ -126,11 +126,12 @@ const DICTIONARY: Record<string, Entry> = (() => {
 const RST_RE = /^[1-5][1-9N][1-9N]$/
 
 /**
- * Amateur callsign: prefix (1–2 letters, or digit + letter(s) like 4X/9A),
+ * Amateur callsign: prefix (1–2 letters, digit + letter(s) like 4X/9A, or
+ * letter + digit like V4/J3/P4 — V47T, J38W, P40A),
  * separating digit, 1–4 letter suffix, optional portable designator
  * (`/P`, `/QRP`, `/7`, or a prefix such as `DL/`).
  */
-const CALLSIGN_RE = /^(?:[A-Z0-9]{1,3}\/)?([A-Z]{1,2}|[0-9][A-Z]{1,2})([0-9])([A-Z]{1,4})(?:\/[A-Z0-9]{1,3})?$/
+const CALLSIGN_RE = /^(?:[A-Z0-9]{1,3}\/)?([A-Z]{1,2}|[0-9][A-Z]{1,2}|[A-Z][0-9])([0-9])([A-Z]{1,4})(?:\/[A-Z0-9]{1,3})?$/
 
 /**
  * QRZ lookup for a callsign token: the home call without a `DL/` prefix or

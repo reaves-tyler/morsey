@@ -1078,7 +1078,7 @@ function reseedSpeed() {
               </p>
             </div>
             <div class="flex items-center justify-between text-sm">
-              <span>Lock speed <span class="text-zinc-500">(no adaptation)</span></span>
+              <span>Lock speed <span class="text-zinc-500">(hold the expected speed)</span></span>
               <USwitch v-model="s.lockSpeed" />
             </div>
             <div>

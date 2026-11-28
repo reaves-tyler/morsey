@@ -101,7 +101,7 @@ export interface CwDecoderConfig {
   speedAveraging: number
   /** initial speed guess used to seed the dit estimate */
   initialWpm: number
-  /** freeze timing at the current estimate (no adaptation) */
+  /** hold timing at `initialWpm` with standard spacing (no adaptation); switching it on re-seeds to that speed */
   lockSpeed: boolean
   /** envelope evaluation period in ms */
   tickMs: number
@@ -337,6 +337,8 @@ const BURST_GAP_MIN_MS = 2000
  * pause raise the bar for the next one until a whole over counts as one word.
  */
 const MAX_GAP_DITS = 75
+/** no sender's word gap is more than about four of their letter gaps (standard is 7 : 3) */
+const MAX_WORD_GAP_LETTERS = 4
 /** how often the split is re-fitted (it needs no more resolution than this) */
 const SPLIT_EVERY_MS = 50
 /** the upper mode is a log-domain mean over keying ramps too, so the plateau sits a little above it */
@@ -702,6 +704,8 @@ export class CwDecoder {
   /** characters in each of the last few printed words (letter/word spacing evidence) */
   private wordLens: number[] = []
   private charsInWord = 0
+  /** elements in the word in progress (a lone E or T is what band hash decodes to) */
+  private elemsInWord = 0
 
   constructor(config: Partial<CwDecoderConfig> & { sampleRate: number }, events: CwDecoderEvents = {}) {
     this.cfg = { ...DEFAULT_DECODER_CONFIG, ...config }
@@ -723,7 +727,10 @@ export class CwDecoder {
     ) {
       this.configureDetector()
     }
-    if (patch.initialWpm !== undefined && patch.initialWpm !== prev.initialWpm) this.resetTiming()
+    // Locking holds the *expected* speed — the number the operator set — not
+    // whatever the tracker had drifted to at the moment of the click.
+    const locked = patch.lockSpeed === true && !prev.lockSpeed
+    if (locked || patch.initialWpm !== undefined && patch.initialWpm !== prev.initialWpm) this.resetTiming()
   }
 
   get config(): Readonly<CwDecoderConfig> {
@@ -1415,16 +1422,29 @@ export class CwDecoder {
     if (dur > this.ditMs * MAX_GAP_DITS) return
 
     const a = this.cfg.speedAveraging
-    const single = splitClusters(this.gaps.filter(g => g >= this.ditMs * 2), 1.7) === null
+    const long = this.gaps.filter(g => g >= this.ditMs * 2)
+    const single = splitClusters(long, 1.7) === null
     if (dur < this.wordBoundary()) {
       this.letterGapMs += (dur - this.letterGapMs) * a
-    } else if (single && this.gaps.length >= 2 && dur > this.wordGapMs * 1.8) {
-      // Every long gap so far was the same size and this one is far longer:
-      // the "word gaps" were the stretched letter gaps of a Farnsworth-spaced
-      // (or slow-spacing) sender — promote them and adopt this as the word gap
+    } else if (single && this.gaps.length >= 2 && dur > this.wordGapMs * 1.8 && median(long) >= this.wordBoundary()) {
+      // Every long gap so far was the same size, was being read as a word gap,
+      // and this one is far longer: the "word gaps" were the stretched letter
+      // gaps of a Farnsworth-spaced (or slow-spacing) sender — promote them and
+      // adopt this as the word gap. (When the gaps so far were being read as
+      // letter gaps there is nothing to promote: a contest runner's "TEST W1AW"
+      // is all 3-dit gaps, and the second of silence before the next caller is
+      // a pause, not the word gap of a sender whose letters are 7 dits apart.)
       this.letterGapMs = this.wordGapMs
       this.wordGapMs = dur
       this.spacingCalibrated = true
+    } else if (this.spacingCalibrated && dur > this.letterGapMs * MAX_WORD_GAP_LETTERS) {
+      // Both spacing classes of this sender have been measured, and this is
+      // longer than any word gap (`clampSpacing`): a pause — the silence
+      // between a CQ and its caller, half a second to a second and a half in a
+      // contest, far inside the absolute limit above. Averaged in, three of
+      // them put the letter boundary past the letter gaps and a whole over
+      // came out as one unknown character.
+      return
     } else {
       this.wordGapMs += (dur - this.wordGapMs) * a
     }
@@ -1458,7 +1478,7 @@ export class CwDecoder {
     // nobody leaves less than half a dit or more than 2.5 inside a letter
     this.elemGapMs = clamp(this.elemGapMs, this.ditMs * 0.5, this.ditMs * 2.5)
     this.letterGapMs = clamp(this.letterGapMs, Math.max(this.ditMs * 2, this.elemGapMs * 1.6), this.ditMs * 30)
-    this.wordGapMs = clamp(this.wordGapMs, this.letterGapMs * 1.6, this.letterGapMs * 4)
+    this.wordGapMs = clamp(this.wordGapMs, this.letterGapMs * 1.6, this.letterGapMs * MAX_WORD_GAP_LETTERS)
   }
 
   private flushChar() {
@@ -1471,6 +1491,7 @@ export class CwDecoder {
     this.ev.onPattern?.('')
     this.hasOutput = true
     this.charsInWord++
+    this.elemsInWord += pattern.length
     this.ev.onCharacter?.(ch, pattern)
   }
 
@@ -1483,11 +1504,15 @@ export class CwDecoder {
    */
   private emitWordGap() {
     this.ev.onWordGap?.()
-    if (this.charsInWord) {
+    // A word that is one single-element character says nothing either way: it
+    // is what QRM and hash between overs decode to, and six of those in a row
+    // used to move a keyer's letter gap out to 20–30 dits.
+    if (this.charsInWord && !(this.charsInWord === 1 && this.elemsInWord === 1)) {
       this.wordLens.push(this.charsInWord)
       if (this.wordLens.length > WORD_HISTORY) this.wordLens.shift()
     }
     this.charsInWord = 0
+    this.elemsInWord = 0
     if (this.cfg.lockSpeed || this.wordLens.length < WORD_HISTORY || !this.handSent()) return
     if (mean(this.wordLens) <= ONE_LETTER_WORDS) {
       this.letterGapMs = this.wordGapMs

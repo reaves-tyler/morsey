@@ -398,6 +398,21 @@ describe('squelch and thresholds', () => {
     const { state } = decodeText({ text: 'PARIS PARIS', wpm: 10 }, { initialWpm: 20, lockSpeed: true })
     expect(state.wpm).toBeCloseTo(20, 5)
   })
+
+  it('locking mid-stream holds the expected speed, not what the tracker had drifted to', () => {
+    // set 36, listen to a 16 WPM station, then lock: the lock is at 36
+    const { samples, sampleRate } = renderCw({ text: 'PARIS PARIS PARIS', wpm: 16, seed: 3 })
+    const decoder = new CwDecoder({ sampleRate, initialWpm: 36 })
+    decoder.process(samples)
+    expect(decoder.getState().wpm).toBeLessThan(20)
+    decoder.configure({ lockSpeed: true })
+    expect(decoder.getState().wpm).toBeCloseTo(36, 5)
+    decoder.process(samples)
+    expect(decoder.getState().wpm).toBeCloseTo(36, 5)
+    // moving the slider while locked moves the lock; re-sending the same lock does not re-seed
+    decoder.configure({ initialWpm: 30, lockSpeed: true })
+    expect(decoder.getState().wpm).toBeCloseTo(30, 5)
+  })
 })
 
 describe('not CW', () => {
@@ -1000,5 +1015,75 @@ describe('real band noise over a real signal', () => {
       // the clip holds 62 real characters; junk must stay the same order
       expect(text.replace(/\s+/g, '').length, `${snrDb} dB: "${text}"`).toBeLessThan(200)
     }
+  })
+})
+
+/**
+ * CQ WW DX CW, Nov 28 2026 UTC: a Kenwood TS-450S on its 2.4 kHz filter, so
+ * every cut has stations 150–300 Hz either side of the one being copied and
+ * the rig's AGC riding the loudest of them. Runners at 30–45 WPM, callers
+ * arriving half a second to a second and a half after each "TU".
+ *
+ * What these guard is the *spacing* trackers. The elements were always read;
+ * the silences between overs were being learned as the sender's word gap
+ * (then promoted to a Farnsworth letter gap), and the E/T hash between overs
+ * counted as a hand's one-letter words — the letter gap went to 12–30 dits and
+ * a whole clean over printed as one unknown character. `cqww-sz1a-run.wav`
+ * is that failure: before the fix it printed `**** E***` where K1DW's
+ * exchange is. The others copied before and must go on doing so. Still open:
+ * `fitBurst` on a four-element burst takes one long gap after a silence for a
+ * Farnsworth letter gap (the last "TU SZ1A" of that cut prints `I*`); making
+ * it wait for a second such gap cost word spacing on two hand-sent FT-991A
+ * takes and gained nothing over the six full contest takes, so it stays.
+ *
+ * Phrases are matched with spacing removed and each must be found as many
+ * times as it is listed.
+ */
+describe('real CQ WW contest recordings (TS-450S, wide filter)', () => {
+  const dir = join(__dirname, 'fixtures', 'cqww')
+  const TAKES: { file: string; centerHz: number; phrases: string[]; maxEtShare: number; maxChars: number; maxUnknown: number }[] = [
+    { file: 'cqww-sz1a-run.wav', centerHz: 598, phrases: ['K1DWK1DW5NN2T', '5NN2T', '5NN2T', 'TUSZ1A', 'TUSZ1A'], maxEtShare: 0.45, maxChars: 100, maxUnknown: 3 },
+    { file: 'cqww-sz1a-kr4nzn.wav', centerHz: 598, phrases: ['KR4NZN5NN2T', 'KR4NZN5NN2T'], maxEtShare: 0.2, maxChars: 48, maxUnknown: 2 },
+    { file: 'cqww-w1rcr-test.wav', centerHz: 598, phrases: ['TESTW1RCR', 'TESTW1RCR', 'TESTW1RCR', 'TESTW1RCR', 'TESTW1RCR'], maxEtShare: 0.45, maxChars: 65, maxUnknown: 1 },
+    { file: 'cqww-ve7uf-run.wav', centerHz: 598, phrases: ['KR4NZN5NN3', 'KA8HDE5NN3', 'TUVE7UF', 'TUVE7UF', 'CQVE7UF'], maxEtShare: 0.25, maxChars: 70, maxUnknown: 1 },
+    // two runners sharing the frequency: V47T and ZF1A
+    { file: 'cqww-v47t-zf1a.wav', centerHz: 600, phrases: ['TUV47T', 'TUV47T', 'TUV47T', 'TUZF1A', 'K1AJENN8', 'LZ9WENN8', 'K3WJVENN8', 'N1TORENN8'], maxEtShare: 0.3, maxChars: 150, maxUnknown: 7 }
+  ]
+
+  function decodeTake(file: string, centerHz: number) {
+    const { samples, sampleRate } = decodeWav16(readFileSync(join(dir, file)).buffer as ArrayBuffer)
+    expect(sampleRate).toBe(8000)
+    let text = ''
+    const chars: string[] = []
+    const decoder = new CwDecoder({ sampleRate, centerHz }, {
+      onCharacter: ch => { text += ch; chars.push(ch) },
+      onWordGap: () => { text += ' ' }
+    })
+    for (let i = 0; i < samples.length; i += 1024) decoder.process(samples.subarray(i, Math.min(samples.length, i + 1024)))
+    decoder.flush()
+    return { text: text.trim(), chars }
+  }
+
+  it('has a fixture entry for every WAV in the folder', () => {
+    expect(readdirSync(dir).filter(f => f.endsWith('.wav')).sort()).toEqual(TAKES.map(t => t.file).sort())
+  })
+
+  it.each(TAKES)('$file: copies the calls and exchanges', ({ file, centerHz, phrases }) => {
+    const { text } = decodeTake(file, centerHz)
+    let flat = text.replace(/\s+/g, '')
+    for (const p of phrases) {
+      const at = flat.indexOf(p)
+      expect(at, `${file}: missing "${p}" in "${text}"`).toBeGreaterThanOrEqual(0)
+      flat = flat.slice(0, at) + ' ' + flat.slice(at + p.length)
+    }
+  })
+
+  it.each(TAKES)('$file: no run-on overs, and the junk between them stays bounded', ({ file, centerHz, maxEtShare, maxChars, maxUnknown }) => {
+    const { text, chars } = decodeTake(file, centerHz)
+    const et = chars.filter(c => c === 'E' || c === 'T').length / Math.max(1, chars.length)
+    expect(et, `${file}: "${text}"`).toBeLessThanOrEqual(maxEtShare)
+    expect(chars.length, `${file}: "${text}"`).toBeLessThanOrEqual(maxChars)
+    // an over that runs together prints as unknown characters
+    expect(chars.filter(c => c === '*').length, `${file}: "${text}"`).toBeLessThanOrEqual(maxUnknown)
   })
 })

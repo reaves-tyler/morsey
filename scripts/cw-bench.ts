@@ -241,7 +241,13 @@ const TAKES: Take[] = [
   { file: 'ts450s/ts450s-own-cq.wav', phrases: ['CQKR4NZN'], toneHz: 885 },
   { file: 'ts450s/ts450s-kr4nzn-calls.wav', phrases: ['KR4NZN', 'KR4NZN', 'KR4NZN', 'KR4NZN', 'KR4NZN', 'KR4NZN'], toneHz: 885 },
   { file: 'ts450s/ts450s-rtty-pp5kp.wav', phrases: [], toneHz: 635, mustBeSilent: true },
-  { file: 'ts450s/ts450s-static.wav', phrases: [], toneHz: 885, mustBeSilent: true }
+  { file: 'ts450s/ts450s-static.wav', phrases: [], toneHz: 885, mustBeSilent: true },
+  // CQ WW DX CW, Nov 28 2026 (TS-450S, 2.4 kHz filter): 30–45 WPM runners, callers every half second
+  { file: 'cqww/cqww-sz1a-run.wav', phrases: ['K1DWK1DW5NN2T', '5NN2T', '5NN2T', 'TUSZ1A', 'TUSZ1A'], toneHz: 598 },
+  { file: 'cqww/cqww-sz1a-kr4nzn.wav', phrases: ['KR4NZN5NN2T', 'KR4NZN5NN2T'], toneHz: 598 },
+  { file: 'cqww/cqww-w1rcr-test.wav', phrases: ['TESTW1RCR', 'TESTW1RCR', 'TESTW1RCR', 'TESTW1RCR', 'TESTW1RCR'], toneHz: 598 },
+  { file: 'cqww/cqww-ve7uf-run.wav', phrases: ['KR4NZN5NN3', 'KA8HDE5NN3', 'TUVE7UF', 'TUVE7UF', 'CQVE7UF'], toneHz: 598 },
+  { file: 'cqww/cqww-v47t-zf1a.wav', phrases: ['TUV47T', 'TUV47T', 'TUV47T', 'TUZF1A', 'K1AJENN8', 'LZ9WENN8', 'K3WJVENN8', 'N1TORENN8'], toneHz: 600 }
 ]
 
 interface TakeRow { file: string; found: number; wanted: number; chars: number; et: number; text: string }
