@@ -1,12 +1,16 @@
 import { KeyerEngine, type Contact } from '~/utils/keyerEngine'
-import type { KeyType } from '~/composables/useProgress'
+import type { KeyType, InputMethod } from '~/composables/useProgress'
+import { createContactMux, type ContactMux, type ContactSource } from '~/utils/contactMux'
+import { createLakeyInput, type LakeyInput, type LakeyMouseEvent } from '~/utils/lakeyInput'
 
 /**
  * Thin adapter between the pure keyer engine (app/utils/keyerEngine.ts —
  * all timing/decode state machines, unit-tested) and the app: it wires the
  * engine's events to Vue refs and the Web Audio sidetone, and feeds it
- * contact closures from the keyboard, the on-screen keys, and the USB
- * bridge (hardware/pico-bridge) over Web Serial.
+ * contact closures from the keyboard, the on-screen keys, a Lakey mouse
+ * adapter (hardware/lakey) and the USB bridge (hardware/pico-bridge) over
+ * Web Serial. A contact-ownership mux (utils/contactMux.ts) sits in front of
+ * the engine so one source's release never opens a contact another holds.
  *
  * Everything here is module-level: the keyer bar and the send page share one
  * engine and one serial connection, which survives page navigation like a
@@ -33,6 +37,8 @@ const fistLog = ref<{ el: '.' | '-', dur: number, gap: number }[]>([])
 let engine: KeyerEngine | null = null
 let keyboardAttached = false
 let watchersAttached = false
+let mux: ContactMux | null = null
+let lakey: LakeyInput | null = null
 
 // Web Serial handles (survive navigation)
 let serialPort: any = null
@@ -46,6 +52,7 @@ export function useKeyer() {
     import.meta.client && 'serial' in navigator
   )
   const keyType = computed<KeyType>(() => progress.value.settings.keyType)
+  const inputMethod = computed<InputMethod>(() => progress.value.settings.inputMethod)
   const dahThresholdMs = computed(() => {
     const s = progress.value.settings
     const nominal = (1.2 / s.sendWpm) * 1000
@@ -96,18 +103,69 @@ export function useKeyer() {
     // Speed changes invalidate the fist calibration; key-type changes hard-stop
     // whatever the previous machine was doing (element in flight, held tone).
     watch(() => progress.value.settings.sendWpm, () => getEngine().resetCalibration())
-    watch(keyType, () => getEngine().reset())
+    watch(keyType, () => { releaseAllContacts(); getEngine().reset() })
+    // leaving Lakey mid-closure must not leave its contact held
+    watch(inputMethod, m => { if (m !== 'lakey') lakey?.release() })
   }
 
-  function contactDown(contact: Contact) {
-    if (contact === 'tip') tipActive.value = true
-    else ringActive.value = true
-    getEngine().contactDown(contact)
+  // Every source goes through the mux: the engine and the LEDs see one
+  // closure per contact however many sources hold it.
+  function getMux(): ContactMux {
+    if (!mux) {
+      mux = createContactMux(
+        (c) => {
+          if (c === 'tip') tipActive.value = true
+          else ringActive.value = true
+          getEngine().contactDown(c)
+        },
+        (c) => {
+          if (c === 'tip') tipActive.value = false
+          else ringActive.value = false
+          getEngine().contactUp(c)
+        }
+      )
+    }
+    return mux
   }
-  function contactUp(contact: Contact) {
-    if (contact === 'tip') tipActive.value = false
-    else ringActive.value = false
-    getEngine().contactUp(contact)
+  function getLakey(): LakeyInput {
+    if (!lakey) {
+      lakey = createLakeyInput({
+        win: window,
+        doc: document,
+        down: c => getMux().down(c, 'lakey'),
+        up: c => getMux().up(c, 'lakey'),
+        enabled: () => progress.value.settings.inputMethod === 'lakey'
+      })
+    }
+    return lakey
+  }
+
+  /** open every held contact from every source (engine reset follows) */
+  function releaseAllContacts() {
+    lakey?.release()
+    getMux().releaseAll()
+    tipActive.value = false
+    ringActive.value = false
+  }
+
+  function contactDown(contact: Contact, source: ContactSource = 'screen') {
+    getMux().down(contact, source)
+  }
+  function contactUp(contact: Contact, source: ContactSource = 'screen') {
+    getMux().up(contact, source)
+  }
+
+  /** a Lakey capture surface's `mousedown` (client only) */
+  function lakeyMouseDown(e: LakeyMouseEvent) {
+    if (import.meta.client) getLakey().mouseDown(e)
+  }
+  /** page-wide handlers, attached with the keyboard ones (Send, QSO) */
+  function onPageMouseDown(e: MouseEvent) { getLakey().pageMouseDown(e) }
+  function onPageContextMenu(e: MouseEvent) { getLakey().contextMenu(e) }
+
+  /** a capture surface unmounting or the panel swapping surfaces */
+  function lakeyRelease() {
+    lakey?.release()
   }
 
   function clearFist() {
@@ -142,14 +200,14 @@ export function useKeyer() {
     const contact = keyFor(e)
     if (!contact) return
     e.preventDefault()
-    contactDown(contact)
+    contactDown(contact, 'keyboard')
   }
 
   function onKeyUp(e: KeyboardEvent) {
     const contact = keyFor(e)
     if (!contact) return
     e.preventDefault()
-    contactUp(contact)
+    contactUp(contact, 'keyboard')
   }
 
   function attach() {
@@ -157,6 +215,9 @@ export function useKeyer() {
     keyboardAttached = true
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    // Lakey is live wherever the keyboard is, not just inside a capture surface
+    window.addEventListener('mousedown', onPageMouseDown)
+    window.addEventListener('contextmenu', onPageContextMenu, true)
   }
 
   function detach() {
@@ -164,6 +225,9 @@ export function useKeyer() {
     keyboardAttached = false
     window.removeEventListener('keydown', onKeyDown)
     window.removeEventListener('keyup', onKeyUp)
+    window.removeEventListener('mousedown', onPageMouseDown)
+    window.removeEventListener('contextmenu', onPageContextMenu, true)
+    releaseAllContacts()
     getEngine().reset()
     // Serial stays connected across pages — like a rig staying plugged in
   }
@@ -174,10 +238,10 @@ export function useKeyer() {
 
   function handleSerialLine(line: string) {
     switch (line) {
-      case 'TIP_DOWN': bridgeEvents.value++; contactDown('tip'); break
-      case 'TIP_UP': bridgeEvents.value++; contactUp('tip'); break
-      case 'RING_DOWN': bridgeEvents.value++; contactDown('ring'); break
-      case 'RING_UP': bridgeEvents.value++; contactUp('ring'); break
+      case 'TIP_DOWN': bridgeEvents.value++; contactDown('tip', 'serial'); break
+      case 'TIP_UP': bridgeEvents.value++; contactUp('tip', 'serial'); break
+      case 'RING_DOWN': bridgeEvents.value++; contactDown('ring', 'serial'); break
+      case 'RING_UP': bridgeEvents.value++; contactUp('ring', 'serial'); break
       case 'MORSEY_BRIDGE_READY': bridgeReady.value = true; break
       // anything else: ignore
     }
@@ -242,6 +306,7 @@ export function useKeyer() {
     }
     serialConnected.value = false
     bridgeReady.value = false
+    getMux().releaseAll('serial') // an unplugged bridge can't send its TIP_UP
   }
 
   return {
@@ -260,6 +325,9 @@ export function useKeyer() {
     serialConnected,
     serialSupported,
     keyType,
+    inputMethod,
+    lakeyMouseDown,
+    lakeyRelease,
     attach,
     detach,
     contactDown,

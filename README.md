@@ -27,17 +27,18 @@ On top of that, training is **gamified**: XP with levels, answer combos, a daily
 
 ## The keyer bar
 
-A radio-style control bar sits at the bottom of every page — collapsed it shows lit status pills (key type, REV, WPM, tone, band conditions, USB, TX); pulled up it's the rig menu:
+A radio-style control bar sits at the bottom of every page — collapsed it shows lit status pills (key type, REV, WPM, tone, band conditions, input method, TX); pulled up it's the rig menu:
 
 - **Key type**: straight (also sideswipers), bug (auto dits + manual dahs), iambic A, iambic B (Curtis-B memory) — plus paddle reverse. The hardware is always a dumb contact passthrough; this setting decides what the contacts mean, exactly like an HF transceiver's keyer menu.
 - **Band conditions**: simulated **QRN** (receiver-filtered atmospheric noise), **QSB** (slow fading), and **QRM** (a weaker off-frequency station) applied to receive training — train through the noise like the G4FON tradition.
-- **USB bridge**: connect, live TIP/RING contact-test LEDs, bridge-ready status, and an event counter for wiring-day debugging.
+- **Input method**: Keyboard / VBand, **Lakey**, or USB bridge. Selecting one never disables the others; it chooses what the panel and bar show. Keyboard shows the key mappings and TIP/RING contact-test LEDs. Lakey shows a capture area (see below). USB bridge has connect, the LEDs, bridge-ready status and an event counter for wiring-day debugging. The choice is saved with your settings.
 
 ## Hardware support
 
 - **Radio audio in** (`/decode`): any transceiver's headphone / line-out into the computer's line-in or a USB sound card. The browser's voice processing (AGC, noise suppression, echo cancellation) is switched off for the capture, so the keyed tone arrives intact. Set the decoder's centre pitch to the rig's CW pitch (700 Hz on a QMX).
 
-- **USB keyers that emulate a keyboard/mouse** work out of the box — key presses are captured directly.
+- **Lakey-compatible USB adapters** (mouse-emulating, e.g. the HAM CWUSB in Lakey mode) are supported natively — no driver, serial port or connection step. See [`hardware/lakey/`](hardware/lakey/README.md).
+- **USB keyers that emulate a keyboard** (and VBand-style setups) work out of the box — key presses are captured directly.
 - **Serial-wired paddles** connect through the **Web Serial API** (Chrome/Edge): Morsey raises DTR/RTS and polls **CTS (dit)** and **DSR/DCD (dah)** at 5 ms.
 - **Pico key bridge** (`hardware/pico-bridge/`): any key → 3.5 mm TRS → Raspberry Pi Pico → USB serial. **Linux users:** the port is `root:dialout` by default, so see the one-time [Linux setup](hardware/pico-bridge/README.md#linux-setup) (udev rule or `dialout` group + reboot) before hitting CONNECT.
 - No hardware? Use `Space` as a straight key, `[` / `]` (or Left/Right `Ctrl`) as paddles, or the on-screen touch key.

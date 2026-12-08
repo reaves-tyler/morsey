@@ -1,9 +1,9 @@
 <script setup lang="ts">
 useSeoMeta({
   title: 'Morse Code Sending Practice with a Real Key or Paddle',
-  description: 'Practice sending CW with your keyboard, an on-screen key, or a real straight key, bug or iambic paddle connected over USB. Iambic A and B modes with adjustable keyer feel, live decoding of every character, and a fist report showing your dah:dit ratio and timing consistency.',
+  description: 'Practice sending CW with your keyboard, an on-screen key, or a real straight key, bug or iambic paddle connected through a Lakey-compatible USB adapter or a USB bridge. Iambic A and B modes with adjustable keyer feel, live decoding of every character, and a fist report showing your dah:dit ratio and timing consistency.',
   ogTitle: 'Morse Code Sending Practice · Morsey',
-  ogDescription: 'Key with a keyboard, touch, or a real paddle over USB. Live decode plus a fist report on your timing.'
+  ogDescription: 'Key with a keyboard, touch, or a real paddle through a Lakey adapter or USB bridge. Live decode plus a fist report on your timing.'
 })
 
 import { PHRASE_TIERS } from '~/utils/abbreviations'
@@ -166,7 +166,7 @@ onBeforeUnmount(() => {
       <div>
         <h1 class="text-2xl font-semibold tracking-tight">Sending Practice</h1>
         <p class="mt-1 text-sm text-zinc-400">
-          Key with your keyboard, the on-screen key, or a real key through the USB bridge.
+          Key with your keyboard, the on-screen key, a Lakey-compatible USB adapter, or a real key through the USB bridge.
           Configure key type and speed in the <span class="font-mono text-xs uppercase tracking-wider text-emerald-400">keyer</span> bar below.
         </p>
       </div>

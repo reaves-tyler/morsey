@@ -41,6 +41,8 @@ export interface ProgressState {
     groupSize: number
     /** how the keyer interprets the key's contact closures, like a rig's keyer menu */
     keyType: KeyType
+    /** how contacts reach the keyer: keyboard/VBand, a Lakey mouse adapter, or the serial bridge */
+    inputMethod: InputMethod
     /** swap tip/ring roles (standard is tip = dit) */
     paddleReverse: boolean
     /** keyer feel knobs — see KeyerConfig in utils/keyerEngine.ts */
@@ -69,6 +71,16 @@ export const KEY_TYPE_LABELS: Record<KeyType, string> = {
   'iambic-b': 'Iambic B'
 }
 
+export type InputMethod = 'keyboard' | 'lakey' | 'usb'
+
+export const INPUT_METHODS: InputMethod[] = ['keyboard', 'lakey', 'usb']
+
+export const INPUT_METHOD_LABELS: Record<InputMethod, string> = {
+  keyboard: 'Keyboard / VBand',
+  lakey: 'Lakey',
+  usb: 'USB bridge'
+}
+
 const STORAGE_KEY = 'morsey-progress-v1'
 
 function defaultState(): ProgressState {
@@ -92,6 +104,7 @@ function defaultState(): ProgressState {
       volume: 0.6,
       groupSize: 5,
       keyType: 'iambic-a',
+      inputMethod: 'keyboard',
       paddleReverse: false,
       debounceMs: 20,
       keyerWeight: 3,
@@ -111,11 +124,14 @@ function defaultState(): ProgressState {
 /** Merge a saved/imported partial state over defaults so new fields survive schema evolution. */
 function mergeSaved(saved: Partial<ProgressState>): ProgressState {
   const base = defaultState()
+  const settings = { ...base.settings, ...saved.settings }
+  // a hand-edited backup must not smuggle in an input method that doesn't exist
+  if (!INPUT_METHODS.includes(settings.inputMethod)) settings.inputMethod = base.settings.inputMethod
   return {
     ...base,
     ...saved,
     koch: { ...base.koch, ...saved.koch },
-    settings: { ...base.settings, ...saved.settings },
+    settings,
     chars: saved.chars ?? {},
     phraseStreaks: saved.phraseStreaks ?? {},
     history: saved.history ?? {}
