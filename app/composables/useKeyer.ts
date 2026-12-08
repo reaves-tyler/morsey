@@ -69,7 +69,8 @@ export function useKeyer() {
         config: () => {
           const s = progress.value.settings
           return {
-            keyType: s.keyType,
+            // a single lever can't be squeezed, so it keys exactly like iambic A
+            keyType: s.keyType === 'single' ? 'iambic-a' : s.keyType,
             paddleReverse: s.paddleReverse,
             sendWpm: s.sendWpm,
             debounceMs: s.debounceMs,

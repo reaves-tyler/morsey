@@ -62,11 +62,12 @@ export interface ProgressState {
   }
 }
 
-export type KeyType = 'straight' | 'bug' | 'iambic-a' | 'iambic-b'
+export type KeyType = 'straight' | 'bug' | 'single' | 'iambic-a' | 'iambic-b'
 
 export const KEY_TYPE_LABELS: Record<KeyType, string> = {
   'straight': 'Straight',
   'bug': 'Bug',
+  'single': 'Single lever',
   'iambic-a': 'Iambic A',
   'iambic-b': 'Iambic B'
 }

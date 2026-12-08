@@ -16,7 +16,7 @@ const serialError = ref('')
 
 const s = computed(() => progress.value.settings)
 
-const KEY_TYPES: KeyType[] = ['straight', 'bug', 'iambic-a', 'iambic-b']
+const KEY_TYPES: KeyType[] = ['straight', 'bug', 'single', 'iambic-a', 'iambic-b']
 
 const keyboardHint = computed(() =>
   s.value.keyType === 'straight'
@@ -31,6 +31,7 @@ const typeHint = computed(() => {
   return {
     'straight': `Tone follows the contact — you time everything. Keyboard: hold Space.${threshold}`,
     'bug': `Dit lever streams automatic dits at keyer speed; dah lever is manual.${threshold} Keyboard: [ = dits, ] = dahs.`,
+    'single': 'For single-lever paddles (Vibroplex Vibrokeyer, Brass Bumble Bee and the like). One lever can only close one contact at a time, so there is no squeeze and nothing to configure: it keys as Iambic A, with dit/dah memory when you flick across during an element. Keyboard: [ and ] (or Left/Right Ctrl).',
     'iambic-a': 'Electronic keyer, squeeze alternates. Release stops after the element in progress. Keyboard: [ and ] (or Left/Right Ctrl).',
     'iambic-b': 'As A, plus Curtis-B memory: releasing a squeeze mid-element sends one extra opposite element. Keyboard: [ and ] (or Left/Right Ctrl).'
   }[s.value.keyType] + ' Fine-tune weight, thresholds, debounce, and decoder gaps under Settings → Keyer feel.'
