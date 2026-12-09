@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KEY_TYPE_LABELS, type KeyType } from '~/composables/useProgress'
+import { KEY_TYPE_LABELS, INPUT_METHODS, INPUT_METHOD_LABELS, type KeyType } from '~/composables/useProgress'
 
 /**
  * Floating rig-control bar, styled after an HF transceiver's front panel:
@@ -16,7 +16,13 @@ const serialError = ref('')
 
 const s = computed(() => progress.value.settings)
 
-const KEY_TYPES: KeyType[] = ['straight', 'bug', 'iambic-a', 'iambic-b']
+const KEY_TYPES: KeyType[] = ['straight', 'bug', 'single', 'iambic-a', 'iambic-b']
+
+const keyboardHint = computed(() =>
+  s.value.keyType === 'straight'
+    ? 'Hold Space to key.'
+    : '[ = tip, ] = ring (or Left / Right Ctrl).'
+)
 
 const usesPaddles = computed(() => s.value.keyType !== 'straight')
 
@@ -25,6 +31,7 @@ const typeHint = computed(() => {
   return {
     'straight': `Tone follows the contact — you time everything. Keyboard: hold Space.${threshold}`,
     'bug': `Dit lever streams automatic dits at keyer speed; dah lever is manual.${threshold} Keyboard: [ = dits, ] = dahs.`,
+    'single': 'For single-lever paddles (Vibroplex Vibrokeyer, Brass Bumble Bee and the like). One lever can only close one contact at a time, so there is no squeeze and nothing to configure: it keys as Iambic A, with dit/dah memory when you flick across during an element. Keyboard: [ and ] (or Left/Right Ctrl).',
     'iambic-a': 'Electronic keyer, squeeze alternates. Release stops after the element in progress. Keyboard: [ and ] (or Left/Right Ctrl).',
     'iambic-b': 'As A, plus Curtis-B memory: releasing a squeeze mid-element sends one extra opposite element. Keyboard: [ and ] (or Left/Right Ctrl).'
   }[s.value.keyType] + ' Fine-tune weight, thresholds, debounce, and decoder gaps under Settings → Keyer feel.'
@@ -38,7 +45,7 @@ async function connect() {
 </script>
 
 <template>
-  <div class="fixed inset-x-0 bottom-0 z-40">
+  <div class="fixed inset-x-0 bottom-0 z-40" data-lakey-ignore>
     <div class="mx-auto max-w-5xl px-4">
       <!-- Expanded config panel -->
       <Transition
@@ -142,43 +149,77 @@ async function connect() {
               <p class="text-xs leading-snug text-zinc-500">{{ typeHint }}</p>
             </div>
 
-            <!-- USB bridge -->
-            <div class="flex flex-col">
-              <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">USB bridge</div>
-              <button
-                class="rounded border px-4 py-2 font-mono text-xs uppercase tracking-wider transition"
-                :class="keyer.serialConnected.value
-                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_-2px_theme(colors.emerald.500/60%)]'
-                  : 'border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'"
-                @click="keyer.serialConnected.value ? keyer.disconnectSerial() : connect()"
-              >
-                {{ keyer.serialConnected.value ? 'Connected ●' : 'Connect' }}
-              </button>
-              <p v-if="serialError" class="mt-2 max-w-44 text-xs leading-snug text-rose-400">{{ serialError }}</p>
-              <p v-else class="mt-2 max-w-44 text-xs leading-snug text-zinc-500">
-                Any key plugs into the Pico bridge — the bridge passes raw contacts through; this panel decides what they mean.
-              </p>
+            <!-- INPUT METHOD: how contacts reach the keyer. Selecting one never
+                 disables the others — keyboard, on-screen keys and a connected
+                 bridge keep working; this picks what the panel and bar show. -->
+            <div class="flex flex-col md:w-52">
+              <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Input method</div>
+              <div class="flex flex-col gap-1.5" role="group" aria-label="Input method">
+                <button
+                  v-for="m in INPUT_METHODS"
+                  :key="m"
+                  class="rounded border px-3 py-2 font-mono text-xs uppercase tracking-wider transition"
+                  :class="s.inputMethod === m
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_-2px_theme(colors.emerald.500/60%)]'
+                    : 'border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'"
+                  :aria-pressed="s.inputMethod === m"
+                  @click="s.inputMethod = m"
+                >
+                  {{ INPUT_METHOD_LABELS[m] }}
+                </button>
+              </div>
 
-              <!-- Contact test: raw LEDs, no keyer logic — reacts to every
-                   input source, so it doubles as a wiring-day sanity check -->
-              <div class="mt-3 border-t border-zinc-800 pt-3">
-                <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Contact test</div>
-                <div class="flex items-center gap-4">
-                  <span class="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider" :class="keyer.tipActive.value ? 'text-emerald-300' : 'text-zinc-500'">
-                    <span class="size-2.5 rounded-full transition" :class="keyer.tipActive.value ? 'bg-emerald-400 shadow-[0_0_8px_theme(colors.emerald.400)]' : 'bg-zinc-700'" />
-                    Tip
-                  </span>
-                  <span class="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider" :class="keyer.ringActive.value ? 'text-emerald-300' : 'text-zinc-500'">
-                    <span class="size-2.5 rounded-full transition" :class="keyer.ringActive.value ? 'bg-emerald-400 shadow-[0_0_8px_theme(colors.emerald.400)]' : 'bg-zinc-700'" />
-                    Ring
-                  </span>
-                </div>
-                <p v-if="keyer.serialConnected.value" class="mt-2 font-mono text-[11px] text-zinc-500">
-                  <span :class="keyer.bridgeReady.value ? 'text-emerald-400' : 'text-zinc-500'">
-                    {{ keyer.bridgeReady.value ? 'BRIDGE READY' : 'awaiting bridge…' }}
-                  </span>
-                  · {{ keyer.bridgeEvents.value }} events
+              <!-- Keyboard / VBand -->
+              <div v-if="s.inputMethod === 'keyboard'" class="mt-3">
+                <p class="max-w-52 text-xs leading-snug text-zinc-500">
+                  {{ keyboardHint }} VBand and USB keyers that emulate a keyboard land here too.
                 </p>
+                <div class="mt-3 border-t border-zinc-800 pt-3">
+                  <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Contact test</div>
+                  <ContactLeds />
+                </div>
+              </div>
+
+              <!-- Lakey: a mouse-emulating adapter, no connection step -->
+              <div v-else-if="s.inputMethod === 'lakey'" class="mt-3">
+                <p class="max-w-52 text-xs leading-snug text-zinc-500">
+                  Plug in your adapter in Lakey mode. Position your cursor inside the capture area and operate your key.
+                  No connection required. On Send and QSO the whole page listens, like the keyboard.
+                </p>
+                <div class="mt-3 border-t border-zinc-800 pt-3">
+                  <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Contact test</div>
+                  <LakeyCapture variant="panel" />
+                </div>
+              </div>
+
+              <!-- USB bridge (Pico, Web Serial) -->
+              <div v-else class="mt-3">
+                <button
+                  class="w-full rounded border px-4 py-2 font-mono text-xs uppercase tracking-wider transition"
+                  :class="keyer.serialConnected.value
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_-2px_theme(colors.emerald.500/60%)]'
+                    : 'border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'"
+                  @click="keyer.serialConnected.value ? keyer.disconnectSerial() : connect()"
+                >
+                  {{ keyer.serialConnected.value ? 'Connected ●' : 'Connect' }}
+                </button>
+                <p v-if="serialError" class="mt-2 max-w-44 text-xs leading-snug text-rose-400">{{ serialError }}</p>
+                <p v-else class="mt-2 max-w-44 text-xs leading-snug text-zinc-500">
+                  Any key plugs into the Pico bridge — the bridge passes raw contacts through; this panel decides what they mean.
+                </p>
+
+                <!-- Contact test: raw LEDs, no keyer logic — reacts to every
+                     input source, so it doubles as a wiring-day sanity check -->
+                <div class="mt-3 border-t border-zinc-800 pt-3">
+                  <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Contact test</div>
+                  <ContactLeds />
+                  <p v-if="keyer.serialConnected.value" class="mt-2 font-mono text-[11px] text-zinc-500">
+                    <span :class="keyer.bridgeReady.value ? 'text-emerald-400' : 'text-zinc-500'">
+                      {{ keyer.bridgeReady.value ? 'BRIDGE READY' : 'awaiting bridge…' }}
+                    </span>
+                    · {{ keyer.bridgeEvents.value }} events
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -186,9 +227,18 @@ async function connect() {
       </Transition>
 
       <!-- Status strip -->
+      <!-- The capture surface is a sibling of the toggle, never inside it: a
+           button in a button is re-parented by the HTML parser and breaks hydration. -->
+      <div
+        class="flex flex-wrap items-center gap-x-2 gap-y-2 border border-zinc-700/80 bg-zinc-900/95 shadow-2xl shadow-black/60 backdrop-blur transition hover:bg-zinc-900"
+        :class="[
+          open ? 'border-t-0 rounded-b-none' : 'rounded-t-xl',
+          s.inputMethod === 'lakey' && !open ? 'px-3 py-2' : ''
+        ]"
+      >
       <button
-        class="flex w-full items-center gap-2 border border-zinc-700/80 bg-zinc-900/95 px-3 py-2 shadow-2xl shadow-black/60 backdrop-blur transition hover:bg-zinc-900"
-        :class="open ? 'border-t-0 rounded-b-none' : 'rounded-t-xl'"
+        class="flex min-w-0 grow items-center gap-2"
+        :class="s.inputMethod === 'lakey' && !open ? '' : 'px-3 py-2'"
         :aria-expanded="open"
         title="Keyer configuration"
         @click="open = !open"
@@ -221,13 +271,27 @@ async function connect() {
         >
           {{ cond[0] }}
         </span>
+        <!-- the selected input method: Lakey / Keyboard / USB bridge -->
         <span
+          v-if="s.inputMethod === 'usb'"
           class="rounded-sm border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider"
           :class="keyer.serialConnected.value
             ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
             : 'border-zinc-800 bg-zinc-900 text-zinc-500'"
         >
           USB {{ keyer.serialConnected.value ? '●' : '○' }}
+        </span>
+        <span
+          v-else-if="s.inputMethod === 'lakey'"
+          class="rounded-sm border border-emerald-500/50 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-emerald-300"
+        >
+          Lakey
+        </span>
+        <span
+          v-else
+          class="rounded-sm border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-zinc-500"
+        >
+          Keyboard
         </span>
 
         <span
@@ -245,6 +309,12 @@ async function connect() {
           TX
         </span>
       </button>
+      <LakeyCapture
+        v-if="s.inputMethod === 'lakey' && !open"
+        variant="bar"
+        class="grow-[2] basis-full sm:basis-64"
+      />
+      </div>
     </div>
   </div>
 </template>

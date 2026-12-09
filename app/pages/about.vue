@@ -6,7 +6,7 @@
  */
 useSeoMeta({
   title: 'About Morsey — How the Free Morse Code Trainer Works, and FAQ',
-  description: 'How Morsey teaches Morse code: the Koch method at full character speed, Farnsworth timing, sending practice with a real key or paddle over USB, a QSO simulator and a live CW decoder. Plus answers to common questions: cost, learning time, licenses, phones, hardware.',
+  description: 'How Morsey teaches Morse code: the Koch method at full character speed, Farnsworth timing, sending practice with a real key or paddle (Lakey-compatible USB adapter or USB bridge), a QSO simulator and a live CW decoder. Plus answers to common questions: cost, learning time, licenses, phones, hardware.',
   ogTitle: 'About Morsey & FAQ',
   ogDescription: 'Koch method, Farnsworth timing, real-key sending, QSO simulator, live decoder. Free, open source, no account.'
 })
@@ -38,12 +38,12 @@ const faq: Faq[] = [
   },
   {
     q: 'Can I use my own straight key or paddle?',
-    a: 'Yes. Any key with a 3.5 mm plug connects through a small USB bridge built from a Raspberry Pi Pico: plug the Pico into your computer, copy the provided main.py onto it, wire a 3.5 mm jack to two GPIO pins and ground, plug in your key, and press CONNECT in the keyer bar at the bottom of the screen. Straight key, bug, sideswiper, and iambic A or B paddles are all supported, with adjustable weight and debounce like a transceiver keyer menu. The step-by-step guide covers the wiring, flashing the Pico, connecting the key, and Linux serial-port setup.',
+    a: 'Yes. Any key with a 3.5 mm plug connects through a small USB bridge built from a Raspberry Pi Pico: plug the Pico into your computer, copy the provided main.py onto it, wire a 3.5 mm jack to two GPIO pins and ground, plug in your key, and press CONNECT in the keyer bar at the bottom of the screen. Straight key, bug, sideswiper, and iambic A or B paddles are all supported, with adjustable weight and debounce like a transceiver keyer menu. The step-by-step guide covers the wiring, flashing the Pico, connecting the key, and Linux serial-port setup. Lakey-compatible USB adapters that present as a mouse (such as the HAM CWUSB in Lakey mode) need no bridge at all: choose Lakey in the keyer bar, put the cursor in the capture area and key.',
     link: { href: BRIDGE_GUIDE, label: 'Pico key bridge setup guide' }
   },
   {
     q: 'Does it work on a phone or tablet?',
-    a: 'Yes. Morsey runs in any modern browser on iOS and Android and can be installed to the home screen as an app. The receive trainer, phrases, QSO simulator and the on-screen key all work with a finger. Connecting a physical key over USB uses the Web Serial API, which browsers currently offer only on desktop Chrome and Edge.'
+    a: 'Yes. Morsey runs in any modern browser on iOS and Android and can be installed to the home screen as an app. The receive trainer, phrases, QSO simulator and the on-screen key all work with a finger. Connecting a physical key through the USB bridge uses the Web Serial API, which browsers currently offer only on desktop Chrome and Edge; a Lakey mouse-style adapter needs no special browser support.'
   },
   {
     q: 'Can Morsey decode Morse code from my radio?',
@@ -107,7 +107,7 @@ useHead({
         <div>
           <h3 class="font-medium text-zinc-200">Sending with a real key</h3>
           <p class="mt-1">
-            Plug a straight key, bug or iambic paddle into a small USB bridge and Morsey decodes your fist live,
+            Plug a straight key, bug or iambic paddle into a Lakey-compatible USB adapter or a small USB bridge and Morsey decodes your fist live,
             with iambic A and B, paddle reverse and keyer-feel settings just like a transceiver menu. A fist report
             shows your dah-to-dit ratio and how consistent your timing is. No hardware yet? Use the keyboard or
             the on-screen key.
