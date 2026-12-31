@@ -101,6 +101,8 @@ describe.concurrent('the decoded text', () => {
     await button(page, 'Clear').first().click()
     await page.waitForFunction(k => !localStorage.getItem(k), LOG)
     await page.reload()
+    // an empty terminal means something only once the app has restored the log
+    await page.waitForFunction(() => (window as any).useNuxtApp?.().isHydrating === false)
     expect(await page.getByRole('link', { name: 'W1AW' }).count()).toBe(0)
     expect(await problems()).toEqual([])
   })
