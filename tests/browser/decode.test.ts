@@ -114,7 +114,10 @@ describe.concurrent('recording', () => {
   }
   // by the take's own length, not the clock: on a busy machine the sound arrives late
   const reaches = (page: Page, seconds: number) =>
-    expect.poll(() => shown(page), { timeout: 15_000 }).toBeGreaterThanOrEqual(seconds)
+    page.waitForFunction((want) => {
+      const [, min, sec] = document.querySelector('[title="Pause the take"]')?.textContent?.match(/(\d+):(\d\d)/) ?? []
+      return Number(min) * 60 + Number(sec) >= want
+    }, seconds, { timeout: 15_000 })
 
   it('a take pauses with Stop, goes on afterwards, and exports as a playable WAV', async () => {
     const { page, problems } = await visit('/decode/')
