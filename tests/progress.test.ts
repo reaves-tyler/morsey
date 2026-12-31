@@ -37,7 +37,7 @@ describe('parseProgressJson', () => {
     expect(state.chars).toEqual({})
     expect(state.phraseStreaks).toEqual({})
     expect(state.settings.charWpm).toBe(20)
-    expect(state.settings.keyType).toBe('iambic-a')
+    expect(state.settings.keyType).toBe('straight')
     expect(state.settings.qrnLevel).toBe(0)
     expect(state.settings.myCall).toBe('N0CALL')
     expect(state.tierHighWater).toBe(1)
@@ -53,11 +53,11 @@ describe('parseProgressJson', () => {
   it('a partial settings object merges over defaults without losing either side', () => {
     const r = parseProgressJson(JSON.stringify({
       ...minimalV1,
-      settings: { sendWpm: 18, keyType: 'bug' }
+      settings: { sendWpm: 18, keyType: 'iambic-b' }
     }))
     const state = ('state' in r && r.state)!
     expect(state.settings.sendWpm).toBe(18)
-    expect(state.settings.keyType).toBe('bug')
+    expect(state.settings.keyType).toBe('iambic-b')
     expect(state.settings.effectiveWpm).toBe(10) // default retained
   })
 
@@ -74,5 +74,41 @@ describe('parseProgressJson', () => {
     const state = ('state' in first && first.state)!
     const second = parseProgressJson(JSON.stringify(state))
     expect(('state' in second && second.state)).toEqual(state)
+  })
+})
+
+describe('keyType setting', () => {
+  it('falls back to a straight key for anything that is not a key type', () => {
+    for (const [saved, loaded] of [['bug', 'straight'], ['toString', 'straight'], [null, 'straight'], [undefined, 'straight'], ['iambic-b', 'iambic-b']]) {
+      const r = parseProgressJson(JSON.stringify({ ...minimalV1, settings: { keyType: saved } }))
+      expect('state' in r && r.state.settings.keyType, String(saved)).toBe(loaded)
+    }
+  })
+})
+
+describe('inputMethod setting', () => {
+  it('defaults to keyboard when an old backup lacks the field', () => {
+    const r = parseProgressJson(JSON.stringify(minimalV1))
+    expect('state' in r && r.state.settings.inputMethod).toBe('keyboard')
+  })
+
+  it('keeps a saved method through merge and a JSON round trip', () => {
+    const r = parseProgressJson(JSON.stringify({ ...minimalV1, settings: { inputMethod: 'lakey', keyType: 'iambic-b' } }))
+    const state = ('state' in r && r.state)!
+    expect(state.settings.inputMethod).toBe('lakey')
+    expect(state.settings.keyType).toBe('iambic-b')
+    const again = parseProgressJson(JSON.stringify(state))
+    expect('state' in again && again.state.settings.inputMethod).toBe('lakey')
+  })
+
+  it('accepts every method and falls back to keyboard for anything else', () => {
+    for (const m of ['keyboard', 'lakey', 'pico']) {
+      const r = parseProgressJson(JSON.stringify({ ...minimalV1, settings: { inputMethod: m } }))
+      expect('state' in r && r.state.settings.inputMethod).toBe(m)
+    }
+    for (const bad of ['mouse', '', 7, null, {}]) {
+      const r = parseProgressJson(JSON.stringify({ ...minimalV1, settings: { inputMethod: bad } }))
+      expect('state' in r && r.state.settings.inputMethod, String(bad)).toBe('keyboard')
+    }
   })
 })

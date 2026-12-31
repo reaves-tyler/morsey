@@ -15,7 +15,7 @@ It only reports debounced raw contact changes as single lines over USB serial:
 
     TIP_DOWN / TIP_UP / RING_DOWN / RING_UP
 
-What the contacts mean (straight / bug / iambic A / iambic B, paddle
+What the contacts mean (straight / iambic A / iambic B, paddle
 reverse) is configured downstream in the browser's keyer — exactly like the
 keyer menu on an HF transceiver. Save as main.py in the root of the board.
 """

@@ -5,9 +5,9 @@ import { KeyerEngine, type KeyerConfig } from '../app/utils/keyerEngine'
  * Deterministic tests for the keyer state machines, run under fake timers.
  * At the default 12 WPM test speed one unit (dit) is exactly 100 ms:
  * dit = 100, dah = 300, inter-element gap = 100, fresh manual dah
- * threshold = 200. Manual keying (straight key, bug dahs) commits a letter
+ * threshold = 200. Manual keying (straight key) commits a letter
  * after 450 ms of silence and a word gap after 1200; machine-timed elements
- * (iambic, bug dits) do it 4 and 8 dits after the tone ends — 400 and 800.
+ * (iambic) do it 4 and 8 dits after the tone ends — 400 and 800.
  */
 
 function makeHarness(cfg: Partial<KeyerConfig> = {}) {
@@ -341,39 +341,6 @@ describe('paddle reverse', () => {
     engine.contactUp('tip')
     tick(600) // past the letter commit (4 dits after the tone), short of the word gap (8)
     expect(state.decoded).toBe('T')
-  })
-})
-
-describe('bug', () => {
-  it('streams automatic dits on the dit lever', () => {
-    const { engine, state } = makeHarness({ keyType: 'bug' })
-    engine.contactDown('tip')
-    tick(560)
-    engine.contactUp('tip')
-    tick(600)
-    expect(state.decoded).toBe('S')
-  })
-
-  it('keys manual dahs on the other lever', () => {
-    const { engine, state } = makeHarness({ keyType: 'bug' })
-    engine.contactDown('ring')
-    tick(400)
-    engine.contactUp('ring')
-    tick(1000)
-    expect(state.decoded).toBe('T')
-  })
-
-  it('mixes auto dits and a manual dah into one letter', () => {
-    const { engine, state } = makeHarness({ keyType: 'bug' })
-    engine.contactDown('tip') // two auto dits: cycles end at 200 and 400
-    tick(360)
-    engine.contactUp('tip')
-    tick(60) // brief human transition, well inside the letter gap
-    engine.contactDown('ring')
-    tick(320)
-    engine.contactUp('ring')
-    tick(1000)
-    expect(state.decoded).toBe('U') // ..-
   })
 })
 

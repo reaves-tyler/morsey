@@ -99,7 +99,7 @@ head -c1 /dev/ttyACM0      # hangs waiting for data = OK; "Permission denied" = 
 ```
 
 If `head` hangs, press Ctrl+C — the port is yours. Open Morsey in Chrome,
-pull up the keyer bar and hit **CONNECT**.
+pull up the keyer bar, choose **Input method → Pico bridge** and hit **CONNECT**.
 
 ## Protocol
 
@@ -111,5 +111,5 @@ Plain text lines over USB serial (baud is ignored by USB CDC):
 
 Contacts are debounced for 5 ms on the Pico. All interpretation (key type,
 element timing, iambic squeeze logic, decoding) happens in the browser: open
-Morsey, pull up the **keyer bar** at the bottom, set your key type, and hit
-**CONNECT** to pick the Pico's serial port.
+Morsey, pull up the **keyer bar** at the bottom, set your key type, choose
+**Input method → Pico bridge**, and hit **CONNECT** to pick the Pico's serial port.

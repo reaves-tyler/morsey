@@ -1,5 +1,11 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import { KEY_TYPE_LABELS, type KeyType } from '~/composables/useProgress'
+import { KEYER_INPUTS, type InputMethod } from '~/utils/keyerInputs'
+import KeyboardPanel from '~/components/keyer/KeyboardPanel.vue'
+import LakeyPanel from '~/components/keyer/LakeyPanel.vue'
+import LakeyCapture from '~/components/keyer/LakeyCapture.vue'
+import PicoPanel from '~/components/keyer/PicoPanel.vue'
 
 /**
  * Floating rig-control bar, styled after an HF transceiver's front panel:
@@ -12,33 +18,51 @@ const keyer = useKeyer()
 const rx = useCwStreamDecoder()
 
 const open = ref(false)
-const serialError = ref('')
 
 const s = computed(() => progress.value.settings)
 
-const KEY_TYPES: KeyType[] = ['straight', 'bug', 'iambic-a', 'iambic-b']
+/** what the panel shows under the selected input method */
+const PANELS: Record<InputMethod, Component> = {
+  keyboard: KeyboardPanel,
+  lakey: LakeyPanel,
+  pico: PicoPanel
+}
+
+// The selected method always has a pill; so does any other input with a live
+// connection, because it still keys.
+const inputPills = computed(() => KEYER_INPUTS
+  .map(i => ({ ...i, linked: keyer.links.value[i.id] }))
+  .filter(i => i.id === s.value.inputMethod || i.linked))
+
+const lakeyInBar = computed(() => s.value.inputMethod === 'lakey' && !open.value)
 
 const usesPaddles = computed(() => s.value.keyType !== 'straight')
 
-const typeHint = computed(() => {
-  const threshold = ` Release under ${keyer.dahThresholdMs.value} ms = dit, longer = dah${s.value.adaptiveDit ? ' (adapts to your fist)' : ''}.`
-  return {
-    'straight': `Tone follows the contact — you time everything. Keyboard: hold Space.${threshold}`,
-    'bug': `Dit lever streams automatic dits at keyer speed; dah lever is manual.${threshold} Keyboard: [ = dits, ] = dahs.`,
-    'iambic-a': 'Electronic keyer, squeeze alternates. Release stops after the element in progress. Keyboard: [ and ] (or Left/Right Ctrl).',
-    'iambic-b': 'As A, plus Curtis-B memory: releasing a squeeze mid-element sends one extra opposite element. Keyboard: [ and ] (or Left/Right Ctrl).'
-  }[s.value.keyType] + ' Fine-tune weight, thresholds, debounce, and decoder gaps under Settings → Keyer feel.'
-})
+// Two physical kinds of key; iambic A/B is a preference within "paddle", kept
+// while the operator switches to a straight key and back. B unless they say so.
+const paddleMode = ref<KeyType>('iambic-b')
+watch(() => s.value.keyType, (t) => { if (t !== 'straight') paddleMode.value = t }, { immediate: true })
 
-async function connect() {
-  serialError.value = ''
-  const err = await keyer.connectSerial()
-  if (err) serialError.value = err
-}
+const KEYS = [
+  { paddle: false, label: 'Straight key', detail: 'You time every dit and dah. Also bugs and sideswipers.' },
+  { paddle: true, label: 'Paddle', detail: 'The keyer times them. Single or dual lever.' }
+]
+const PADDLE_MODES: KeyType[] = ['iambic-a', 'iambic-b']
+
+const modeHint = computed(() => ({
+  'straight': `Release under ${keyer.dahThresholdMs.value} ms = dit, longer = dah${s.value.adaptiveDit ? ' (adapts to your fist)' : ''}.`,
+  'iambic-a': 'Squeeze both levers to alternate; letting go stops after the current element.',
+  'iambic-b': 'Squeeze both levers to alternate; letting go adds one more opposite element.'
+}[s.value.keyType]))
+
+/** soft key: lit when it is the current choice */
+const softKey = (on: boolean) => on
+  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_-2px_theme(colors.emerald.500/60%)]'
+  : 'border-zinc-700 bg-zinc-800/60 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
 </script>
 
 <template>
-  <div class="fixed inset-x-0 bottom-0 z-40">
+  <div class="fixed inset-x-0 bottom-0 z-40" data-lakey-ignore>
     <div class="mx-auto max-w-5xl px-4">
       <!-- Expanded config panel -->
       <Transition
@@ -51,39 +75,52 @@ async function connect() {
       >
         <div
           v-if="open"
-          class="rounded-t-xl border border-b-0 border-zinc-700/80 bg-zinc-900/95 p-4 shadow-2xl shadow-black/60 backdrop-blur"
+          class="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain rounded-t-xl border border-b-0 border-zinc-700/80 bg-zinc-900/95 p-4 shadow-2xl shadow-black/60 backdrop-blur"
         >
           <div class="grid gap-5 md:grid-cols-[auto_1fr_auto]">
             <!-- KEY TYPE soft keys -->
-            <div>
+            <div class="md:w-56">
               <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Key type</div>
-              <div class="grid grid-cols-2 gap-1.5">
+              <div class="flex flex-col gap-1.5" role="group" aria-label="Key type">
                 <button
-                  v-for="t in KEY_TYPES"
-                  :key="t"
-                  class="rounded border px-3 py-2 font-mono text-xs uppercase tracking-wider transition"
-                  :class="s.keyType === t
-                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_-2px_theme(colors.emerald.500/60%)]'
-                    : 'border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'"
-                  @click="s.keyType = t"
+                  v-for="k in KEYS"
+                  :key="k.label"
+                  class="rounded border px-3 py-2 text-left transition"
+                  :class="softKey(usesPaddles === k.paddle)"
+                  :aria-pressed="usesPaddles === k.paddle"
+                  @click="s.keyType = k.paddle ? paddleMode : 'straight'"
                 >
-                  {{ KEY_TYPE_LABELS[t] }}
+                  <span class="block font-mono text-xs uppercase tracking-wider">{{ k.label }}</span>
+                  <span class="mt-0.5 block text-xs leading-snug text-zinc-400">{{ k.detail }}</span>
                 </button>
               </div>
-              <button
-                class="mt-1.5 w-full rounded border px-3 py-2 font-mono text-xs uppercase tracking-wider transition"
-                :class="[
-                  usesPaddles ? '' : 'cursor-not-allowed opacity-40',
-                  s.paddleReverse && usesPaddles
-                    ? 'border-amber-500 bg-amber-500/15 text-amber-300 shadow-[0_0_10px_-2px_theme(colors.amber.500/60%)]'
-                    : 'border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
-                ]"
-                :disabled="!usesPaddles"
-                title="Swap tip/ring roles (standard is tip = dit)"
-                @click="s.paddleReverse = !s.paddleReverse"
-              >
-                Reverse {{ s.paddleReverse && usesPaddles ? 'ON' : 'OFF' }}
-              </button>
+
+              <div v-if="usesPaddles" class="mt-3 space-y-1.5">
+                <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Iambic mode">
+                  <button
+                    v-for="m in PADDLE_MODES"
+                    :key="m"
+                    class="rounded border px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition"
+                    :class="softKey(s.keyType === m)"
+                    :aria-pressed="s.keyType === m"
+                    @click="s.keyType = m"
+                  >
+                    {{ KEY_TYPE_LABELS[m] }}
+                  </button>
+                </div>
+                <label class="flex cursor-pointer items-center justify-between gap-3 py-1 text-xs text-zinc-300">
+                  Swap dit and dah sides
+                  <USwitch v-model="s.paddleReverse" size="sm" />
+                </label>
+              </div>
+
+              <p class="mt-2 text-xs leading-snug text-zinc-500">
+                {{ modeHint }}
+                <template v-if="usesPaddles">A single lever can't squeeze, so A and B feel the same.</template>
+              </p>
+              <NuxtLink to="/settings" class="mt-1.5 inline-block text-xs text-zinc-400 underline hover:text-zinc-200">
+                Fine-tune keyer feel
+              </NuxtLink>
             </div>
 
             <!-- Sliders -->
@@ -138,57 +175,46 @@ async function connect() {
                   </div>
                 </div>
               </div>
-
-              <p class="text-xs leading-snug text-zinc-500">{{ typeHint }}</p>
             </div>
 
-            <!-- USB bridge -->
-            <div class="flex flex-col">
-              <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">USB bridge</div>
-              <button
-                class="rounded border px-4 py-2 font-mono text-xs uppercase tracking-wider transition"
-                :class="keyer.serialConnected.value
-                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300 shadow-[0_0_10px_-2px_theme(colors.emerald.500/60%)]'
-                  : 'border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'"
-                @click="keyer.serialConnected.value ? keyer.disconnectSerial() : connect()"
-              >
-                {{ keyer.serialConnected.value ? 'Connected ●' : 'Connect' }}
-              </button>
-              <p v-if="serialError" class="mt-2 max-w-44 text-xs leading-snug text-rose-400">{{ serialError }}</p>
-              <p v-else class="mt-2 max-w-44 text-xs leading-snug text-zinc-500">
-                Any key plugs into the Pico bridge — the bridge passes raw contacts through; this panel decides what they mean.
-              </p>
-
-              <!-- Contact test: raw LEDs, no keyer logic — reacts to every
-                   input source, so it doubles as a wiring-day sanity check -->
-              <div class="mt-3 border-t border-zinc-800 pt-3">
-                <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Contact test</div>
-                <div class="flex items-center gap-4">
-                  <span class="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider" :class="keyer.tipActive.value ? 'text-emerald-300' : 'text-zinc-500'">
-                    <span class="size-2.5 rounded-full transition" :class="keyer.tipActive.value ? 'bg-emerald-400 shadow-[0_0_8px_theme(colors.emerald.400)]' : 'bg-zinc-700'" />
-                    Tip
-                  </span>
-                  <span class="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider" :class="keyer.ringActive.value ? 'text-emerald-300' : 'text-zinc-500'">
-                    <span class="size-2.5 rounded-full transition" :class="keyer.ringActive.value ? 'bg-emerald-400 shadow-[0_0_8px_theme(colors.emerald.400)]' : 'bg-zinc-700'" />
-                    Ring
-                  </span>
-                </div>
-                <p v-if="keyer.serialConnected.value" class="mt-2 font-mono text-[11px] text-zinc-500">
-                  <span :class="keyer.bridgeReady.value ? 'text-emerald-400' : 'text-zinc-500'">
-                    {{ keyer.bridgeReady.value ? 'BRIDGE READY' : 'awaiting bridge…' }}
-                  </span>
-                  · {{ keyer.bridgeEvents.value }} events
-                </p>
+            <!-- INPUT METHOD: how contacts reach the keyer. Selecting one never
+                 disables the others — keyboard, on-screen keys and a connected
+                 bridge keep working; this picks what the panel and bar show. -->
+            <div class="flex flex-col md:w-56">
+              <div class="mb-2 font-mono text-[10px] uppercase tracking-widest text-zinc-500">Input method</div>
+              <div class="flex flex-col gap-1.5" role="group" aria-label="Input method">
+                <button
+                  v-for="m in KEYER_INPUTS"
+                  :key="m.id"
+                  class="rounded border px-3 py-2 text-left transition"
+                  :class="softKey(s.inputMethod === m.id)"
+                  :aria-pressed="s.inputMethod === m.id"
+                  @click="s.inputMethod = m.id"
+                >
+                  <span class="block font-mono text-xs uppercase tracking-wider">{{ m.label }}</span>
+                  <span class="mt-0.5 block text-xs leading-snug text-zinc-400">{{ m.detail }}</span>
+                </button>
               </div>
+
+              <component :is="PANELS[s.inputMethod]" class="mt-3" />
             </div>
           </div>
         </div>
       </Transition>
 
       <!-- Status strip -->
+      <!-- The capture surface is a sibling of the toggle, never inside it: a
+           button in a button is re-parented by the HTML parser and breaks hydration. -->
+      <div
+        class="flex flex-wrap items-center gap-x-2 gap-y-2 border border-zinc-700/80 bg-zinc-900/95 shadow-2xl shadow-black/60 backdrop-blur transition hover:bg-zinc-900"
+        :class="[
+          open ? 'border-t-0 rounded-b-none' : 'rounded-t-xl',
+          lakeyInBar ? 'px-3 py-2' : ''
+        ]"
+      >
       <button
-        class="flex w-full items-center gap-2 border border-zinc-700/80 bg-zinc-900/95 px-3 py-2 shadow-2xl shadow-black/60 backdrop-blur transition hover:bg-zinc-900"
-        :class="open ? 'border-t-0 rounded-b-none' : 'rounded-t-xl'"
+        class="flex min-w-0 grow items-center gap-2"
+        :class="lakeyInBar ? '' : 'px-3 py-2'"
         :aria-expanded="open"
         title="Keyer configuration"
         @click="open = !open"
@@ -222,12 +248,16 @@ async function connect() {
           {{ cond[0] }}
         </span>
         <span
+          v-for="i in inputPills"
+          :key="i.id"
           class="rounded-sm border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider"
-          :class="keyer.serialConnected.value
+          :class="i.linked
             ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
-            : 'border-zinc-800 bg-zinc-900 text-zinc-500'"
+            : i.linked === false
+              ? 'border-zinc-800 bg-zinc-900 text-zinc-500'
+              : 'border-zinc-700 bg-zinc-800/80 text-zinc-300'"
         >
-          USB {{ keyer.serialConnected.value ? '●' : '○' }}
+          {{ i.pill }}{{ i.linked === undefined ? '' : i.linked ? ' ●' : ' ○' }}
         </span>
 
         <span
@@ -238,13 +268,22 @@ async function connect() {
           RX {{ rx.source.value === 'mic' ? '● mute' : '●' }}
         </span>
 
+        <!-- beside a Lakey surface TX keeps its place while unlit: appearing would
+             shift the surface out from under the cursor mid-closure -->
         <span
-          v-if="keyer.keyed.value"
+          v-if="keyer.keyed.value || lakeyInBar"
+          :class="{ invisible: !keyer.keyed.value }"
           class="ml-auto rounded-sm border border-rose-500/60 bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-rose-300"
         >
           TX
         </span>
       </button>
+      <LakeyCapture
+        v-if="lakeyInBar"
+        variant="bar"
+        class="grow-[2] basis-full sm:basis-64"
+      />
+      </div>
     </div>
   </div>
 </template>

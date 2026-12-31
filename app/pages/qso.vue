@@ -8,6 +8,7 @@ useSeoMeta({
 
 import { buildQso, type QsoScript } from '~/utils/qso'
 import { wordPattern } from '~/utils/morse'
+import { KEY_TYPE_LABELS } from '~/composables/useProgress'
 
 /**
  * Guided first-contact simulator. Follows the standard beginner QSO
@@ -285,7 +286,7 @@ onBeforeUnmount(() => {
                 <span v-else-if="keyer.keyed.value" class="morsey-pulse text-emerald-400">▊</span>
               </div>
               <p class="text-center text-xs text-zinc-600">
-                Key it with your {{ keyer.keyType.value }} key — Backspace restarts. It completes automatically when your copy matches.
+                Key it with your {{ KEY_TYPE_LABELS[keyer.keyType.value].toLowerCase() }} key — Backspace restarts. It completes automatically when your copy matches.
               </p>
             </template>
 

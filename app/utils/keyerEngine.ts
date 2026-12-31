@@ -14,9 +14,9 @@ export const UNKNOWN_CHAR = '*'
  *
  *  - straight:  tip contact = the key (ring ignored, so mono plugs are safe).
  *               Tone follows the closure; the operator does all timing.
- *               Elements are classified against an adaptive dit length.
- *  - bug:       dit contact streams automatic dits at the keyer speed while
- *               held; dah contact is manual, like a straight key.
+ *               Elements are classified against an adaptive dit length. Also
+ *               the setting for a sideswiper or a real bug, which makes its
+ *               own dits mechanically and has one electrical output.
  *  - iambic-a:  electronic keyer; squeeze alternates. Releasing everything
  *               stops after the element in progress.
  *  - iambic-b:  as A, plus the Curtis-B memory: a squeeze seen during an
@@ -28,7 +28,7 @@ export const UNKNOWN_CHAR = '*'
 
 export type Contact = 'tip' | 'ring'
 export type Element = '.' | '-'
-export type EngineKeyType = 'straight' | 'bug' | 'iambic-a' | 'iambic-b'
+export type EngineKeyType = 'straight' | 'iambic-a' | 'iambic-b'
 
 export interface KeyerConfig {
   keyType: EngineKeyType
@@ -39,7 +39,7 @@ export interface KeyerConfig {
   // ---- Feel knobs (all optional — defaults reproduce a standard keyer). ----
   // These mirror what real rigs and keyers expose in their CW menus.
 
-  /** contact debounce for manual keying in ms (straight key, bug dahs) — default 20 */
+  /** contact debounce for manual keying in ms (straight key) — default 20 */
   debounceMs?: number
   /** dah length as a multiple of the dit, for iambic elements and manual
    *  calibration (rigs call this keyer weight / dot-dash ratio, typically
@@ -93,8 +93,7 @@ export interface KeyerEngineHost {
   /** adaptive dit estimate moved (ms); fires with 0 on recalibration */
   onAdaptiveDit(ms: number): void
   /**
-   * A manually-timed element completed (straight key, bug dahs) — for fist
-   * analysis. `gapBeforeMs` is silence since the previous manual element,
+   * A manually-timed element completed (straight key) — for fist analysis. `gapBeforeMs` is silence since the previous manual element,
    * or -1 for the first element of a run.
    */
   onManualElement?(el: Element, durMs: number, gapBeforeMs: number): void
@@ -117,7 +116,7 @@ export class KeyerEngine {
   private letterTimer: unknown = null
   private wordTimer: unknown = null
 
-  // manual keying (straight key; the dah lever of a bug)
+  // manual keying (straight key)
   private manualDown = false
   private pressStart = 0
   private previewTimer: unknown = null
@@ -143,9 +142,6 @@ export class KeyerEngine {
   private deadline = 0
   /** when the last machine-timed tone ended; letter/word silence counts from here */
   private toneEndAt = 0
-
-  // bug auto-dit stream
-  private bugHeld = false
 
   constructor(host: KeyerEngineHost) {
     this.host = host
@@ -218,7 +214,7 @@ export class KeyerEngine {
   }
 
   /**
-   * Gap timers after a machine-timed element (iambic, bug dits). The dit is
+   * Gap timers after a machine-timed element (iambic). The dit is
    * exactly the keyer speed, so the decoder's patience is too: the letter
    * commits `letterGapUnits` dits after the tone ended and the space follows
    * at `wordGapUnits`, with no millisecond floor — at any speed the operator
@@ -269,15 +265,6 @@ export class KeyerEngine {
     const role = this.roleOf(contact)
     if (!role) return
     if (role === 'key') return this.manualDownHandler()
-    if (cfg.keyType === 'bug') {
-      if (role === 'dit') {
-        this.bugHeld = true
-        if (this.phase === 'idle') this.startBugDit()
-      } else {
-        this.manualDownHandler() // bug dahs are manual
-      }
-      return
-    }
     // iambic
     const el: Element = role === 'dit' ? '.' : '-'
     const wasHeld = el === '.' ? this.ditHeld : this.dahHeld
@@ -305,15 +292,9 @@ export class KeyerEngine {
   }
 
   contactUp(contact: Contact) {
-    const cfg = this.host.config()
     const role = this.roleOf(contact)
     if (!role) return
     if (role === 'key') return this.manualUpHandler()
-    if (cfg.keyType === 'bug') {
-      if (role === 'dit') this.bugHeld = false
-      else this.manualUpHandler()
-      return
-    }
     if (role === 'dit') this.ditHeld = false
     else this.dahHeld = false
   }
@@ -431,29 +412,6 @@ export class KeyerEngine {
     }
   }
 
-  // ---- Bug auto-dit stream ------------------------------------------------------
-
-  private startBugDit() {
-    this.phase = 'tone'
-    this.clearGapTimers()
-    this.host.onToneStart()
-    this.elementTimer = this.host.setTimer(() => {
-      this.host.onToneEnd()
-      this.pushSymbol('.')
-      this.phase = 'gap'
-      this.toneEndAt = this.host.now()
-      this.elementTimer = this.host.setTimer(() => {
-        this.elementTimer = null
-        if (this.bugHeld) {
-          this.startBugDit()
-        } else {
-          this.phase = 'idle'
-          this.scheduleMachineGapTimers()
-        }
-      }, this.ditMs())
-    }, this.ditMs())
-  }
-
   // ---- Housekeeping ----------------------------------------------------------------
 
   /** Clear the in-progress symbol buffer and pending letter/word timers. */
@@ -476,7 +434,6 @@ export class KeyerEngine {
     this.lastManualEnd = 0
     this.ditHeld = false
     this.dahHeld = false
-    this.bugHeld = false
     this.memoryEl = null
     this.ditLatch = false
     this.dahLatch = false

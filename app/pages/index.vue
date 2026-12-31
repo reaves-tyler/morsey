@@ -39,7 +39,7 @@ const modules = computed(() => [
     to: '/send',
     icon: 'i-lucide-radio-tower',
     title: 'Sending Practice',
-    subtitle: 'Key with your keyboard, screen, or a USB paddle',
+    subtitle: 'Key with your keyboard, the screen, or a real key over USB',
     stat: KEY_TYPE_LABELS[progress.value.settings.keyType],
     statLabel: 'key type'
   },

@@ -180,7 +180,7 @@ function applyImport() {
           </div>
           <USlider v-model="s.keyerWeight" :min="2.5" :max="4.5" :step="0.1" />
           <p class="mt-1.5 text-xs text-zinc-500">
-            Iambic &amp; bug element length; also calibrates manual-dah classification. Standard morse is 3.0 —
+            Paddle element length; also calibrates manual-dah classification. Standard morse is 3.0 —
             rigs typically offer 2.8–4.5. Heavier weight sounds "fatter" on the air.
           </p>
         </div>
@@ -192,7 +192,7 @@ function applyImport() {
           </div>
           <USlider v-model="s.dahThresholdUnits" :min="1.5" :max="2.5" :step="0.05" />
           <p class="mt-1.5 text-xs text-zinc-500">
-            Straight key &amp; bug dahs: hold at least this many dit-lengths and the press classifies as a dah.
+            Straight key: hold at least this many dit-lengths and the press classifies as a dah.
             2.0 is the midpoint of a 1-unit dit and a 3-unit dah. Lower if your dahs read as dits.
           </p>
         </div>
@@ -201,7 +201,7 @@ function applyImport() {
           <div>
             <label class="text-sm font-medium">Adaptive fist calibration</label>
             <p class="mt-0.5 text-xs text-zinc-500">
-              Continuously calibrates the dit estimate toward your actual keying (straight/bug).
+              Continuously calibrates the dit estimate toward your actual keying (straight key).
               Turn off for a fixed threshold derived from the keyer speed — stricter, like keying a real rig.
             </p>
           </div>

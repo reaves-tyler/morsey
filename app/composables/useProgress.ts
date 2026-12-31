@@ -1,6 +1,8 @@
 import { PHRASE_TIERS } from '~/utils/abbreviations'
 import { dayKey } from '~/utils/day'
 import { KOCH_ORDER, TOTAL_LESSONS } from '~/utils/morse'
+import type { EngineKeyType } from '~/utils/keyerEngine'
+import { isInputMethod, type InputMethod } from '~/utils/keyerInputs'
 
 /** Rolling-window size and accuracy bar to unlock the next Koch character. */
 export const UNLOCK_WINDOW = 30
@@ -44,6 +46,8 @@ export interface ProgressState {
     groupSize: number
     /** how the keyer interprets the key's contact closures, like a rig's keyer menu */
     keyType: KeyType
+    /** how contacts reach the keyer: see utils/keyerInputs */
+    inputMethod: InputMethod
     /** swap tip/ring roles (standard is tip = dit) */
     paddleReverse: boolean
     /** keyer feel knobs — see KeyerConfig in utils/keyerEngine.ts */
@@ -63,11 +67,10 @@ export interface ProgressState {
   }
 }
 
-export type KeyType = 'straight' | 'bug' | 'iambic-a' | 'iambic-b'
+export type KeyType = EngineKeyType
 
 export const KEY_TYPE_LABELS: Record<KeyType, string> = {
   'straight': 'Straight',
-  'bug': 'Bug',
   'iambic-a': 'Iambic A',
   'iambic-b': 'Iambic B'
 }
@@ -95,7 +98,8 @@ function defaultState(): ProgressState {
       freq: 700,
       volume: 0.6,
       groupSize: 5,
-      keyType: 'iambic-a',
+      keyType: 'straight',
+      inputMethod: 'keyboard',
       paddleReverse: false,
       debounceMs: 20,
       keyerWeight: 3,
@@ -115,11 +119,15 @@ function defaultState(): ProgressState {
 /** Merge a saved/imported partial state over defaults so new fields survive schema evolution. */
 function mergeSaved(saved: Partial<ProgressState>): ProgressState {
   const base = defaultState()
+  const settings = { ...base.settings, ...saved.settings }
+  // an old or hand-edited backup must not smuggle in a value that doesn't exist
+  if (!Object.hasOwn(KEY_TYPE_LABELS, settings.keyType)) settings.keyType = base.settings.keyType
+  if (!isInputMethod(settings.inputMethod)) settings.inputMethod = base.settings.inputMethod
   return {
     ...base,
     ...saved,
     koch: { ...base.koch, ...saved.koch },
-    settings: { ...base.settings, ...saved.settings },
+    settings,
     chars: saved.chars ?? {},
     phraseStreaks: saved.phraseStreaks ?? {},
     history: saved.history ?? {},
