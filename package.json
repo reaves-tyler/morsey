@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@11.9.0",
+  "packageManager": "pnpm@12.31.0",
   "description": "Gamified morse code (CW) trainer using the Koch method and Farnsworth timing",
   "scripts": {
     "dev": "nuxt dev",
