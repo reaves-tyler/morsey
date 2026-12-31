@@ -101,32 +101,47 @@ describe.concurrent('the decoded text', () => {
     await button(page, 'Clear').first().click()
     await page.waitForFunction(k => !localStorage.getItem(k), LOG)
     await page.reload()
+    // an empty terminal means something only once the app has restored the log
+    await page.waitForFunction(() => (window as any).useNuxtApp?.().isHydrating === false)
     expect(await page.getByRole('link', { name: 'W1AW' }).count()).toBe(0)
     expect(await problems()).toEqual([])
   })
 })
 
 describe.concurrent('recording', () => {
+  /** whole seconds in the take, as its button shows them */
+  const shown = async (page: Page, title: string | RegExp = /(pause|resume) the take/i) => {
+    const [, min, sec] = (await page.getByTitle(title).innerText()).match(/(\d+):(\d\d)/)!
+    return Number(min) * 60 + Number(sec)
+  }
+  // by the take's own length, not the clock: on a busy machine the sound arrives late
+  const reaches = (page: Page, seconds: number) =>
+    page.waitForFunction((want) => {
+      const [, min, sec] = document.querySelector('[title="Pause the take"]')?.textContent?.match(/(\d+):(\d\d)/) ?? []
+      return Number(min) * 60 + Number(sec) >= want
+    }, seconds, { timeout: 15_000 })
+
   it('a take pauses with Stop, goes on afterwards, and exports as a playable WAV', async () => {
     const { page, problems } = await visit('/decode/')
     await stop(page).waitFor()
     await button(page, /^Rec$/).click()
-    await page.waitForTimeout(1500) // the pretend input beeps once a second
+    await reaches(page, 1)
     await stop(page).click()
     await button(page, 'Export').waitFor() // still there, paused
+    const before = await shown(page)
     await button(page, 'Start listening').click()
     await stop(page).waitFor()
     await page.getByTitle('Resume the take').click()
-    await page.waitForTimeout(1500)
+    expect(await shown(page, 'Pause the take')).toBeGreaterThanOrEqual(before) // not a new take
+    await reaches(page, before + 2) // the pretend input beeps once a second
     await page.getByTitle('Pause the take').click()
+    const total = await shown(page)
 
     const download = page.waitForEvent('download')
     await button(page, 'Export').click()
     const bytes = await readFile((await (await download).path())!)
     const { samples, sampleRate } = decodeWav16(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
-    const seconds = samples.length / sampleRate
-    expect(seconds).toBeGreaterThan(2)
-    expect(seconds).toBeLessThan(8)
+    expect(Math.floor(samples.length / sampleRate)).toBe(total)
     expect(samples.some(v => Math.abs(v) > 0.02)).toBe(true)
     await button(page, /^Rec$/).waitFor() // ready for the next take
     expect(await problems()).toEqual([])
