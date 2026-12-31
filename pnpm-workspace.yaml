@@ -1,3 +1,13 @@
 allowBuilds:
   esbuild: true
   vue-demi: true
+# Security floors for build-time packages whose parents still pin a vulnerable
+# major (Dependabot, Dec 2026). None of them reach the browser. Drop a line once
+# its parent asks for a patched version by itself (`pnpm why <package>`).
+overrides:
+  # nitropack > @vercel/nft > @mapbox/node-pre-gyp wants tar ^7
+  tar@<8.2.1: ^8.2.1
+  # vite-plugin-pwa > workbox-build wants glob ^11, @vercel/nft wants ^14
+  glob@>=9 <15.0.14: ^15.0.14
+  # nitropack > archiver > readdir-glob wants minimatch ^10
+  minimatch@>=7 <11.0.8: ^11.0.8

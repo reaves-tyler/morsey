@@ -68,11 +68,12 @@ describe('two tabs open', () => {
   it('taking over the other tab\'s progress is not saved back', async () => {
     const { page: one } = await visit('/learn/')
     const two = await secondTab(one)
-    await two.evaluate(() => {
+    // only the progress key: Nuxt's color mode saves its own once the browser is idle
+    await two.evaluate((key) => {
       const set = Storage.prototype.setItem
       ;(window as any).writes = 0
-      Storage.prototype.setItem = function (...a) { (window as any).writes++; return set.apply(this, a) }
-    })
+      Storage.prototype.setItem = function (...a) { if (a[0] === key) (window as any).writes++; return set.apply(this, a) }
+    }, KEY)
     await answer(one)
     await two.getByText('1 / 30').waitFor()
     await two.waitForTimeout(300)
