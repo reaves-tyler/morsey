@@ -10,7 +10,7 @@ Thanks for helping! Bug reports, fixes and new features are all welcome.
 
 ## Setup
 
-You need Node 22 and [pnpm](https://pnpm.io/). npm and yarn are not used here.
+You need Node 26 (the current LTS) and [pnpm](https://pnpm.io/). npm and yarn are not used here.
 
 ```bash
 pnpm install
