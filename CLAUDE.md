@@ -17,7 +17,7 @@ pnpm run test:browser # tests/browser: the build in .output/public in headless C
 pnpm exec nuxt typecheck
 ```
 
-pnpm 11 gates postinstall scripts: approved builds live in `pnpm-workspace.yaml` (`allowBuilds`). To smoke-test the production build locally: `python3 -m http.server 4173 --directory .output/public`.
+pnpm gates postinstall scripts: approved builds live in `pnpm-workspace.yaml` (`allowBuilds`). The same file's `overrides` hold security floors for build-time packages whose parents pin a vulnerable major; drop a line once its parent has moved on, and check with `pnpm audit`. To smoke-test the production build locally: `python3 -m http.server 4173 --directory .output/public`.
 
 ## Stack
 
