@@ -360,7 +360,7 @@ const MIN_OFFSET_THRESHOLD = 0.001
 /**
  * Range of the operator's threshold offset, dB. Down to −20 because the gate of
  * a quiet input is already at `MIN_OFFSET_THRESHOLD` by −14, while on a signal
- * at a normal level anything further puts the gate inside the band noise.
+ * at a normal level the gate has already stopped just above the band noise.
  */
 export const THRESHOLD_OFFSET_MIN_DB = -20
 export const THRESHOLD_OFFSET_MAX_DB = 12
@@ -814,11 +814,21 @@ export class CwDecoder {
       )
       offLevel = this.floor + span * 0.4
       if (offLevel > onLevel * 0.9) offLevel = onLevel * 0.9
-      if (this.cfg.thresholdOffsetDb) {
+      if (this.cfg.thresholdOffsetDb > 0) {
         const g = Math.pow(10, this.cfg.thresholdOffsetDb / 20)
-        const minimum = this.cfg.thresholdOffsetDb < 0 ? MIN_OFFSET_THRESHOLD : ABSOLUTE_FLOOR
-        onLevel = Math.max(minimum, onLevel * g)
+        onLevel *= g
         offLevel = Math.min(onLevel * 0.9, Math.max(ABSOLUTE_FLOOR * 0.7, offLevel * g))
+      } else if (this.cfg.thresholdOffsetDb < 0) {
+        // Down towards a quiet signal, never into the noise: a gate the hash can
+        // open keys without end, and the trackers learn its gaps as spacing
+        // until whole overs print as one character. The neutral gate may itself
+        // be lower than this (a weak signal, `CFAR_OPEN`); then it stands.
+        const g = Math.pow(10, this.cfg.thresholdOffsetDb / 20)
+        const lowered = Math.max(MIN_OFFSET_THRESHOLD, this.sigma * CFAR_QUIET, onLevel * g)
+        if (lowered < onLevel) {
+          offLevel *= lowered / onLevel
+          onLevel = lowered
+        }
       }
     }
     return { onLevel, offLevel }

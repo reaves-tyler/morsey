@@ -1130,7 +1130,7 @@ function reseedSpeed() {
               <USlider v-model="s.thresholdOffsetDb" :min="THRESHOLD_OFFSET_MIN_DB" :max="THRESHOLD_OFFSET_MAX_DB" :step="1" />
               <div class="mt-0.5 flex justify-between font-mono text-[10px] text-zinc-600"><span>weak / fading</span><span>noisy band</span></div>
               <p class="mt-1 text-xs leading-snug text-zinc-500">
-                Moves the amber mark on the meter, relative to the automatic gate. Lower it for a quiet radio or fading elements, raise it to reject noise. Put it back to ±0 for a radio at a normal level: there a low gate lets the noise in.
+                Moves the amber mark on the meter, relative to the automatic gate. Lower it for a quiet radio or fading elements, raise it to reject noise. However low you set it, the gate stops just above the band noise.
               </p>
             </div>
             <div>
