@@ -517,6 +517,23 @@ describe('operator trims', () => {
     }
   })
 
+  it.each([-6, -12, THRESHOLD_OFFSET_MIN_DB])('keeps copying a radio at a normal level, over after over, with the offset down (%i dB)', (thresholdOffsetDb) => {
+    // The gate used to go down into the band noise here. The noise then kept the
+    // first station's burst open and stretched the spacing, until whole overs
+    // printed as one unknown character.
+    const b = readFileSync(join(__dirname, 'fixtures/ft991a/991a-band-noise.wav'))
+    const noise = decodeWav16(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer).samples
+    const over = (text: string, seed: number) =>
+      renderCw({ text, wpm: 20, snrDb: 15, toneHz: 600, sampleRate: FS, amplitude: 0.1, leadInSec: 4, tailSec: 20, noise, seed }).samples
+    const first = over('CQ CQ DE W1AW W1AW K', 5)
+    const second = over('CQ CQ DE K5XYZ K5XYZ K', 6)
+    const both = new Float32Array(first.length + second.length)
+    both.set(first)
+    both.set(second, first.length)
+    const { text } = decodeAudio(both, { centerHz: 600, bandwidthHz: 45, thresholdOffsetDb })
+    expect(text).toBe('CQ CQ DE W1AW W1AW K CQ CQ DE K5XYZ K5XYZ K')
+  })
+
   it('brings a stored offset from the old, wider slider into range', () => {
     expect(clampThresholdOffset(-50)).toBe(THRESHOLD_OFFSET_MIN_DB)
     expect(clampThresholdOffset(-12)).toBe(-12)
